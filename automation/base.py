@@ -1,12 +1,23 @@
 """Shared types for automation handlers."""
 from __future__ import annotations
 
+import os
+import shlex
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Callable
 
 from models.settings import AppSettings
+
+
+def split_args(text: str) -> list[str]:
+    """Split an argument string like a shell would. On Windows shlex keeps the quote characters, so strip
+    the outer quotes of each token (subprocess re-quotes correctly when building the command line)."""
+    parts = shlex.split(text, posix=(os.name != "nt"))
+    if os.name == "nt":
+        parts = [p[1:-1] if len(p) >= 2 and p[0] == p[-1] and p[0] in "\"'" else p for p in parts]
+    return parts
 
 
 class AutomationError(Exception):

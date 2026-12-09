@@ -25,7 +25,7 @@ def set_enabled(enabled: bool) -> None:
     if not supported():
         raise OSError("Start with Windows is only available on Windows")
     import winreg
-    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, RUN_KEY, 0, winreg.KEY_SET_VALUE) as k:
         if enabled:
             winreg.SetValueEx(k, VALUE, 0, winreg.REG_SZ, _command())
         else:

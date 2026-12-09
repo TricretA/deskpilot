@@ -8,7 +8,7 @@ import subprocess
 from pathlib import Path
 
 from app import security
-from automation.base import AutomationError, Cancelled, RunContext, TimedOut
+from automation.base import AutomationError, Cancelled, RunContext, TimedOut, split_args
 from automation.script_execution import _kill_tree, _report
 from models.task import LaunchConfig, Task
 
@@ -31,7 +31,7 @@ def run(task: Task, ctx: RunContext) -> None:
     cwd = Path(cfg.cwd).expanduser() if cfg.cwd else path.parent
     if not cwd.is_dir():
         raise AutomationError(f"Working directory not found: {cwd}")
-    cmd = [str(path), *shlex.split(cfg.args, posix=(os.name != "nt"))]
+    cmd = [str(path), *split_args(cfg.args)]
     ctx.say(f"$ {' '.join(cmd)}")
     flags = subprocess.CREATE_NO_WINDOW if (os.name == "nt" and cfg.wait) else 0
     try:

@@ -11,7 +11,7 @@ from pathlib import Path
 import psutil
 
 from app import security
-from automation.base import AutomationError, Cancelled, RunContext, TimedOut
+from automation.base import AutomationError, Cancelled, RunContext, TimedOut, split_args
 from models.task import ScriptConfig, Task
 
 
@@ -51,7 +51,7 @@ def run(task: Task, ctx: RunContext) -> None:
     cwd = Path(cfg.cwd).expanduser() if cfg.cwd else script.parent
     if not cwd.is_dir():
         raise AutomationError(f"Working directory not found: {cwd}")
-    cmd = _interpreter(script) + shlex.split(cfg.args, posix=(os.name != "nt"))
+    cmd = _interpreter(script) + split_args(cfg.args)
     ctx.say(f"$ {' '.join(cmd)}  (cwd={cwd})")
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     proc = subprocess.Popen(cmd, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
