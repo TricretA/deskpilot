@@ -47,7 +47,7 @@ def test_steps_translate_to_real_input_calls(fake):
                  type_interval=0.1), c)
     assert fake.log == [("click", 10, 20, "left", 1), ("write", "hello", 0.1), ("hotkey", ("ctrl", "s")),
                         ("press", "enter", 2), ("click", 5, 6, "left", 2), ("click", None, None, "right", 1),
-                        ("scroll", -3), ("move", 1, 2, 0.5), ("shot", "/tmp/x.png")]
+                        ("scroll", -3), ("move", 1, 2, 0.5), ("shot", str(__import__("pathlib").Path("/tmp/x.png")))]
     assert "NOTE: hi" in c.output()
 
 
