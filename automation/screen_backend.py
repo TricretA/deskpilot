@@ -1,17 +1,43 @@
 """Real mouse/keyboard control (pyautogui). Imported lazily so DeskPilot starts without a display."""
 from __future__ import annotations
 
+import math
 import os
+import random
+import time
 from pathlib import Path
 
 from automation.base import AutomationError
 
 
+def bezier_path(x0: float, y0: float, x1: float, y1: float, steps: int, rng: random.Random) -> list[tuple[int, int]]:
+    """Points along a single curved path from (x0,y0) to (x1,y1): a smooth, bowed line like a hand
+    guiding a mouse, rather than a ruler-straight one. Pure and deterministic given a seeded Random,
+    so it is unit-testable without a display; `rng` makes the bow's side and size vary from move to move."""
+    dist = math.hypot(x1 - x0, y1 - y0)
+    if dist < 2 or steps < 2:
+        return [(round(x1), round(y1))]
+    mx, my = (x0 + x1) / 2, (y0 + y1) / 2
+    perp_x, perp_y = -(y1 - y0), (x1 - x0)
+    norm = math.hypot(perp_x, perp_y) or 1.0
+    bow = rng.uniform(0.08, 0.22) * dist * rng.choice((-1, 1))
+    cx, cy = mx + perp_x / norm * bow, my + perp_y / norm * bow
+    pts = []
+    for i in range(1, steps + 1):
+        t = i / steps
+        ix = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * cx + t ** 2 * x1
+        iy = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * cy + t ** 2 * y1
+        pts.append((round(ix), round(iy)))
+    pts[-1] = (round(x1), round(y1))   # always land exactly on target, whatever rounding did along the way
+    return pts
+
+
 class PyAutoGuiBackend:
-    """Visible, scripted input: the pointer really glides across the screen and keys are really pressed.
+    """Visible, scripted input: the pointer really glides across the screen on a natural curved path, and
+    keys are really pressed.
 
     Safety: pyautogui's fail-safe is ON. Slam the mouse into the top-left corner of the screen to abort
-    immediately (DeskPilot also stops on Cancel / Emergency stop / the on-screen STOP button)."""
+    immediately (DeskPilot also stops on Cancel / Emergency stop / the tray's 'Stop screen automation')."""
 
     def __init__(self):
         import sys
@@ -27,10 +53,24 @@ class PyAutoGuiBackend:
         self.g = pyautogui
         pyautogui.FAILSAFE = True
         pyautogui.PAUSE = 0          # DeskPilot controls all pacing itself
+        self._rng = random.Random()  # unseeded: the curve's shape varies naturally from one move to the next
 
     def size(self): return tuple(self.g.size())
     def position(self): return tuple(self.g.position())
-    def move(self, x, y, duration): self.g.moveTo(x, y, duration=duration, tween=self.g.easeInOutQuad)
+
+    def move(self, x, y, duration):
+        x0, y0 = self.position()
+        dist = math.hypot(x - x0, y - y0)
+        steps = max(6, min(50, int(dist / 15) + 6))
+        pts = bezier_path(x0, y0, x, y, steps, self._rng)
+        per_step = duration / max(1, len(pts))
+        start = time.monotonic()
+        for i, (ix, iy) in enumerate(pts, 1):
+            self.g.moveTo(ix, iy)
+            target = start + per_step * i
+            remaining = target - time.monotonic()
+            if remaining > 0:
+                time.sleep(remaining)
 
     def click(self, x, y, button, clicks, duration):
         if x is not None:

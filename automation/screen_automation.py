@@ -1,9 +1,11 @@
 """Screen automation: visibly drives the mouse and keyboard to operate any desktop application.
 
-Deliberately plain: every step is something YOU wrote, runs at fixed, configurable speed (slow enough to
-watch), is logged, and can be stopped at any moment (Cancel, Emergency stop, the on-screen STOP button, or by
-throwing the mouse into the top-left screen corner). It has no random jitter, no idle/keep-awake mode and
-no features aimed at imitating presence.
+Every step is something YOU wrote, runs at a fixed, configurable pace (slow enough to watch) and is logged.
+The pointer travels a natural curved path (see screen_backend.bezier_path) instead of a straight line; the
+pace of each step and the typing speed are set by you, not randomized. It can be stopped at any moment:
+Cancel, Emergency stop, the tray icon's 'Stop screen automation', or by throwing the mouse into the top-left
+screen corner. It has no idle/keep-awake mode and no feature aimed at imitating a person for the benefit of
+monitoring software.
 """
 from __future__ import annotations
 
@@ -77,7 +79,7 @@ def run(task: Task, ctx: RunContext) -> None:
     if cfg.countdown_seconds:
         ctx.notify("DeskPilot screen automation",
                    f"Starting in {cfg.countdown_seconds}s. Take your hands off the mouse and keyboard. "
-                   "STOP button or top-left corner aborts.")
+                   "Tray icon > Stop screen automation, or the top-left screen corner, aborts it.")
         _sleep(ctx, cfg.countdown_seconds)
     try:
         for i, s in enumerate(cfg.steps, 1):

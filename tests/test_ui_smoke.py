@@ -254,18 +254,23 @@ def test_scheduler_test_button_creates_one_time_schedule_that_fires(win, qapp):
     assert win.core.scheduler.next_run(t.id) is not None
 
 
-def test_screen_task_shows_stop_banner_and_stop_cancels_it(win, qapp, monkeypatch):
+def test_screen_task_shows_in_tray_not_a_banner_and_tray_stop_cancels_it(win, qapp, monkeypatch):
+    """No on-screen overlay: the indicator and the stop control live in the tray only."""
     from automation import screen_automation as sa
     from tests.test_screen import FakeBackend
+    win._tray(force=True)
     monkeypatch.setattr(sa, "_backend_factory", lambda: FakeBackend())
     t = win.core.tasks.create(Task(name="Live", type="screen", config={
         "steps": [{"action": "wait", "seconds": 30}], "countdown_seconds": 0, "step_delay": 0}))
     win.core.engine.submit(t.id, "manual", confirmed=True)
-    assert pump(qapp, lambda: win.banner.isVisible()) and "Live" in win.banner.label.text()
-    win.banner.findChild(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton).click()   # STOP
+    assert pump(qapp, lambda: win.t_stop_screen.isEnabled())
+    assert "Operating screen: Live" in win.pill.text()
+    assert not any(w.isVisible() and w.windowFlags() & Qt.WindowType.WindowStaysOnTopHint for w in qapp.topLevelWidgets())
+    win.t_stop_screen.trigger()
     hp = dict(win.pages)["Execution History"]
     assert pump(qapp, lambda: hp.table.rowCount() == 1 and hp.table.item(0, 4).text() == "cancelled")
-    assert pump(qapp, lambda: not win.banner.isVisible())
+    assert pump(qapp, lambda: not win.t_stop_screen.isEnabled())
+    assert "Operating screen" not in win.pill.text()
 
 
 def test_every_screen_example_builds_its_support_files(win):

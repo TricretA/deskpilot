@@ -8,7 +8,6 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
                                QPushButton, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from ui.bridge import Bridge
-from ui.components.banner import ScreenBanner
 from ui.dashboard import DashboardPage
 from ui.history_page import HistoryPage
 from ui.icons import app_icon
@@ -26,8 +25,8 @@ class MainWindow(QMainWindow):
         self.core = core
         self.bridge = Bridge(core)
         self._quitting = False
-        self._banner_task: int | None = None
-        self.banner = ScreenBanner(self._stop_screen_task)
+        self._screen_task: int | None = None
+        self._screen_task_name = ""
         self.setWindowTitle("DeskPilot"); self.setWindowIcon(app_icon()); self.resize(1100, 700)
         self.apply_theme(core.settings.get().theme)
 
@@ -65,14 +64,22 @@ class MainWindow(QMainWindow):
         self._tray()
 
     def _stop_screen_task(self) -> None:
-        if self._banner_task is not None:
-            self.core.engine.cancel(self._banner_task)
+        if self._screen_task is not None:
+            self.core.engine.cancel(self._screen_task)
 
     def _on_event(self, ev: str, payload: dict) -> None:
         if ev == "started" and payload.get("task_type") == "screen":
-            self._banner_task = payload["task_id"]; self.banner.show_for(payload["task_name"])
-        elif ev == "finished" and payload.get("task_id") == self._banner_task:
-            self._banner_task = None; self.banner.hide()
+            self._screen_task = payload["task_id"]; self._screen_task_name = payload["task_name"]
+            if hasattr(self, "tray"):
+                self.tray.setIcon(app_icon(active=True))
+                self.tray.showMessage("DeskPilot is operating your screen",
+                                      f"Task: {self._screen_task_name}\nRight-click the tray icon to stop it, "
+                                      "or move the mouse to the top-left corner of the screen.",
+                                      QSystemTrayIcon.MessageIcon.Information, 8000)
+        elif ev == "finished" and payload.get("task_id") == self._screen_task:
+            self._screen_task = None; self._screen_task_name = ""
+            if hasattr(self, "tray"):
+                self.tray.setIcon(app_icon(active=False))
         if ev == "notify":
             if hasattr(self, "tray"):
                 self.tray.showMessage(payload["title"], payload["message"], QSystemTrayIcon.MessageIcon.Information, 10000)
@@ -91,12 +98,20 @@ class MainWindow(QMainWindow):
         paused = self.core.settings.get().paused
         n = self.core.engine.running_count()
         theme = self.core.settings.get().theme
-        txt, c = (("● Paused", "warn") if paused else ((f"● Running {n} task(s)", "accent") if n else ("● Active", "ok")))
+        if self._screen_task is not None:
+            txt, c = f"● Operating screen: {self._screen_task_name}", "bad"
+        elif paused:
+            txt, c = "● Paused", "warn"
+        elif n:
+            txt, c = f"● Running {n} task(s)", "accent"
+        else:
+            txt, c = "● Active", "ok"
         self.pill.setText(txt); self.pill.setStyleSheet(f"color: {color(theme, c)};")
         self.b_pause.setText("Resume" if paused else "Pause")
         if hasattr(self, "tray"):
             self.tray.setToolTip(f"DeskPilot - {txt[2:]}")
             self.t_pause.setText("Resume automation" if paused else "Pause automation")
+            self.t_stop_screen.setEnabled(self._screen_task is not None)
 
     def _toggle_pause(self) -> None:
         (self.core.engine.resume if self.core.settings.get().paused else self.core.engine.pause)()
@@ -113,9 +128,11 @@ class MainWindow(QMainWindow):
         m = QMenu()
         a = QAction("Open DeskPilot", m); a.triggered.connect(self.show_normal)
         self.t_pause = QAction("Pause automation", m); self.t_pause.triggered.connect(self._toggle_pause)
+        self.t_stop_screen = QAction("Stop screen automation", m); self.t_stop_screen.setEnabled(False)
+        self.t_stop_screen.triggered.connect(self._stop_screen_task)
         s = QAction("Emergency stop", m); s.triggered.connect(self._emergency)
         q = QAction("Quit", m); q.triggered.connect(self.quit_app)
-        for x in (a, self.t_pause, s): m.addAction(x)
+        for x in (a, self.t_pause, self.t_stop_screen, s): m.addAction(x)
         m.addSeparator(); m.addAction(q)
         self.tray.setContextMenu(m)
         self.tray.activated.connect(lambda r: self.show_normal() if r == QSystemTrayIcon.ActivationReason.Trigger else None)
@@ -125,7 +142,6 @@ class MainWindow(QMainWindow):
         self.showNormal(); self.raise_(); self.activateWindow()
 
     def quit_app(self) -> None:
-        self.banner.hide()
         n = self.core.engine.running_count()
         if n and QMessageBox.question(self, "Quit DeskPilot", f"{n} task(s) are running and will be cancelled. Quit?") \
                 != QMessageBox.StandardButton.Yes:

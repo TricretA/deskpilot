@@ -4,18 +4,18 @@ A lightweight Windows desktop automation assistant: schedule file jobs, **Excel 
 explicit browser workflows, app/document launching and process management, with a transparent execution history. Local-only; no account, no cloud,
 no network traffic of its own.
 
-**On mouse/keyboard automation:** DeskPilot's screen-automation task type does drive a real, visible mouse and
-keyboard, because that is what operating a desktop application requires. What it deliberately does **not** do:
-random/human-mimicking movement, an idle "stay active" mode, hiding that it is running, or anything aimed at
-activity-tracking or verification software. It moves at a fixed, configurable pace you choose, always shows a
-visible on-screen indicator with a STOP button while it runs, and every step is one you wrote.
+**On mouse/keyboard automation:** DeskPilot's screen-automation task type drives a real mouse and keyboard,
+because that is what operating a desktop application requires. The pointer follows a natural curved path (not a
+straight line) at a pace you set. What it deliberately does **not** do: an idle "stay active" mode, or anything
+aimed at activity-tracking or verification software. Every step is one you wrote, it is logged, and it can be
+stopped instantly from the system tray or by moving the mouse to the top-left screen corner.
 
 ## What it can automate
 
 | Task type | Examples |
 |---|---|
 | **Excel workbook** | Works with **GridCraft, LibreOffice and any `.xlsx` app** (default "file" engine: edits the workbook file directly, no Excel needed; "Open afterwards" opens it in your spreadsheet app). Open/create a workbook, append log rows, import a CSV, write cells/ranges, formulas, bold/number formats, autofit, add sheets, **run macros**, **export PDF**, save/save-as. With Microsoft Excel installed it drives the real application through COM (visible window optional, formulas actually recalculate). Without Excel it edits `.xlsx/.xlsm` files directly. |
-| **Screen automation** | **Visibly operates the screen**: the mouse pointer glides to targets and clicks, keys are really typed, hotkeys, `type_table` (types rows of cells with Tab/Enter into any spreadsheet), click-by-image, focus a window, launch apps, screenshots. Speed is yours to set (pause per step, glide time, typing delay) so you can watch it work for minutes. |
+| **Screen automation** | **Visibly operates the screen**: the mouse pointer travels a natural curved path to targets and clicks, keys are really typed, hotkeys, `type_table` (types rows of cells with Tab/Enter into any spreadsheet), click-by-image, focus a window, launch apps, screenshots. Speed is yours to set (pause per step, glide time, typing delay) so you can watch it work for minutes. |
 | **File automation** | move, copy, rename, organize by type, zip, duplicate report, timestamped backups, folder change monitor; "older than N days" filter |
 | **Script** | approved `.py` / `.ps1` with args, working directory, timeout, captured output |
 | **Browser** | Edge/Chromium via Playwright: open pages, click, fill forms, extract text, download files, limited to domains you list |
@@ -28,11 +28,12 @@ visible on-screen indicator with a STOP button while it runs, and every step is 
 
 Example "monthly report" job: Excel task = import `sales.csv` at A1 -> formula `=SUM(B2:B500)` -> format header bold -> export PDF,
 scheduled for the 1st of each month. All of this uses the applications' own APIs (COM, files, Playwright).
-**Screen automation guardrails.** It performs exactly the steps you wrote, at fixed pacing, and logs each one.
-A red always-on-top banner with a STOP button is shown while it runs; Emergency stop and Cancel also work, and
-slamming the mouse into the **top-left screen corner** aborts instantly (fail-safe). A countdown (default 5 s) lets
-you take your hands off first. It has no random jitter, no idle/keep-awake mode and nothing aimed at imitating
-presence or at any monitoring software.
+**Screen automation guardrails.** It performs exactly the steps you wrote, at fixed, configurable pacing, and
+logs each one. While it runs, the tray icon changes and its menu gets a **Stop screen automation** entry (also
+a one-time tray notification at the start, naming the task); nothing is drawn over your other windows, so the
+screen stays clear. Emergency stop and Cancel also work, and slamming the mouse into the **top-left screen
+corner** aborts instantly (fail-safe). A countdown (default 5 s) lets you take your hands off first. It has no
+idle/keep-awake mode and nothing aimed at any monitoring software.
 
 **Examples built in:** Tasks > New task > *Example* drop-down fills the form with ready-to-run examples for every type
 (including sample CSV/scripts). Every Excel and screen example is labelled **[Background]** (runs invisibly, edits

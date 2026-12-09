@@ -1,28 +1,7 @@
-"""Always-on-top STOP banner shown while a screen-automation task controls the mouse and keyboard."""
+"""Small helper dialogs for screen automation."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
-
-
-class ScreenBanner(QWidget):
-    def __init__(self, on_stop):
-        super().__init__(None, Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint |
-                         Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
-        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setStyleSheet("QWidget{background:#b3261e;color:white;font-weight:600;} "
-                           "QPushButton{background:white;color:#b3261e;border:none;border-radius:6px;padding:4px 14px;}")
-        lay = QHBoxLayout(self); lay.setContentsMargins(14, 6, 8, 6)
-        self.label = QLabel(); lay.addWidget(self.label)
-        b = QPushButton("STOP"); b.clicked.connect(on_stop); lay.addWidget(b)
-
-    def show_for(self, task_name: str) -> None:
-        self.label.setText(f"DeskPilot is controlling the mouse & keyboard: {task_name}   (top-left corner also aborts)")
-        self.adjustSize()
-        scr = QGuiApplication.primaryScreen().availableGeometry()
-        self.move(scr.center().x() - self.width() // 2, scr.top() + 4)
-        self.show(); self.raise_()
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 
 class MousePositionDialog(QDialog):
