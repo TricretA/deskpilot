@@ -29,6 +29,20 @@ def _convert(v: str):
     return v
 
 
+def demo_sales(count: int, seed: int = 1) -> list[list]:
+    """Deterministic demo data: header + `count` rows of Date, Region, Product, Units, UnitPrice."""
+    import random
+    rnd = random.Random(seed)
+    prices = {"Pens": 1.5, "Notebooks": 3.25, "Staplers": 8.0, "Markers": 2.75, "Folders": 0.9, "Lamps": 24.0}
+    regions = ["North", "South", "East", "West"]
+    rows: list[list] = [["Date", "Region", "Product", "Units", "UnitPrice"]]
+    for i in range(count):
+        prod = rnd.choice(list(prices))
+        rows.append([f"2026-{1 + i * 12 // max(count, 1):02d}-{1 + i % 28:02d}", rnd.choice(regions), prod,
+                     rnd.randint(1, 60), prices[prod]])
+    return rows
+
+
 def read_csv(path: str) -> list[list]:
     p = Path(path).expanduser()
     if not p.is_file():
@@ -82,15 +96,56 @@ class OpenpyxlEngine:
 
     def add_sheet(self, name): self.wb.create_sheet(name)
 
-    def fmt(self, sheet, ref, bold, number_format):
-        from openpyxl.styles import Font
+    def _flat(self, sheet, ref):
         cells = self._ws(sheet)[ref]
-        flat = [cells] if not isinstance(cells, tuple) else [c for r in cells for c in (r if isinstance(r, tuple) else [r])]
-        for c in flat:
-            if bold is not None:
-                c.font = Font(bold=bold)
-            if number_format:
-                c.number_format = number_format
+        return [cells] if not isinstance(cells, tuple) else [c for r in cells for c in (r if isinstance(r, tuple) else [r])]
+
+    def fmt(self, sheet, ref, **o):
+        from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+        ws = self._ws(sheet)
+        if o.get("merge"):
+            ws.merge_cells(ref)
+        for c in self._flat(sheet, ref):
+            if any(o.get(k) is not None and o.get(k) != "" for k in ("bold", "font_color", "font_size")):
+                f = c.font
+                c.font = Font(name=f.name, size=o.get("font_size") or f.size,
+                              bold=f.bold if o.get("bold") is None else o["bold"],
+                              color=o.get("font_color") or f.color)
+            if o.get("number_format"):
+                c.number_format = o["number_format"]
+            if o.get("fill"):
+                c.fill = PatternFill("solid", start_color=o["fill"], end_color=o["fill"])
+            if o.get("border"):
+                side = Side(style="thin", color="999999")
+                c.border = Border(left=side, right=side, top=side, bottom=side)
+            if o.get("align") or o.get("wrap") is not None:
+                c.alignment = Alignment(horizontal=o.get("align") or None, wrap_text=o.get("wrap"))
+
+    def rename_sheet(self, sheet, new): self._ws(sheet).title = new
+
+    def freeze(self, sheet, cell): self._ws(sheet).freeze_panes = cell
+
+    def set_width(self, sheet, col, width): self._ws(sheet).column_dimensions[col.upper()].width = width
+
+    def cond_format(self, sheet, ref, threshold, fill):
+        from openpyxl.formatting.rule import CellIsRule
+        from openpyxl.styles import PatternFill
+        self._ws(sheet).conditional_formatting.add(ref, CellIsRule(
+            operator="greaterThan", formula=[str(threshold)], fill=PatternFill("solid", start_color=fill, end_color=fill)))
+
+    def chart(self, sheet, kind, data_range, cats_range, anchor, title):
+        from openpyxl.chart import BarChart, LineChart, PieChart, Reference
+        from openpyxl.utils.cell import range_boundaries
+        ws = self._ws(sheet)
+        ch = {"bar": BarChart, "line": LineChart, "pie": PieChart}[kind]()
+        ch.title = title or None
+        c1, r1, c2, r2 = range_boundaries(data_range)
+        ch.add_data(Reference(ws, min_col=c1, min_row=r1, max_col=c2, max_row=r2), titles_from_data=True)
+        if cats_range:
+            k1, q1, k2, q2 = range_boundaries(cats_range)
+            ch.set_categories(Reference(ws, min_col=k1, min_row=q1, max_col=k2, max_row=q2))
+        ch.width, ch.height = 18, 9
+        ws.add_chart(ch, anchor)
 
     def autofit(self, sheet):
         ws = self._ws(sheet)
@@ -169,12 +224,38 @@ class ExcelCom:
         ws = self.wb.Worksheets.Add(After=self.wb.Worksheets(self.wb.Worksheets.Count))
         ws.Name = name
 
-    def fmt(self, sheet, ref, bold, number_format):
+    @staticmethod
+    def _bgr(hex6): return int(hex6[4:6] + hex6[2:4] + hex6[0:2], 16)
+
+    def fmt(self, sheet, ref, **o):
         rng = self._ws(sheet).Range(ref)
-        if bold is not None:
-            rng.Font.Bold = bold
-        if number_format:
-            rng.NumberFormat = number_format
+        if o.get("merge"): rng.Merge()
+        if o.get("bold") is not None: rng.Font.Bold = o["bold"]
+        if o.get("number_format"): rng.NumberFormat = o["number_format"]
+        if o.get("fill"): rng.Interior.Color = self._bgr(o["fill"])
+        if o.get("font_color"): rng.Font.Color = self._bgr(o["font_color"])
+        if o.get("font_size"): rng.Font.Size = o["font_size"]
+        if o.get("border"): rng.Borders.LineStyle = 1
+        if o.get("wrap") is not None: rng.WrapText = o["wrap"]
+        if o.get("align"): rng.HorizontalAlignment = {"left": -4131, "center": -4108, "right": -4152}[o["align"]]
+
+    def rename_sheet(self, sheet, new): self._ws(sheet).Name = new
+    def freeze(self, sheet, cell):
+        ws = self._ws(sheet); ws.Activate(); self.app.ActiveWindow.FreezePanes = False
+        ws.Range(cell).Select(); self.app.ActiveWindow.FreezePanes = True
+    def set_width(self, sheet, col, width): self._ws(sheet).Columns(col.upper()).ColumnWidth = width
+    def cond_format(self, sheet, ref, threshold, fill):
+        fc = self._ws(sheet).Range(ref).FormatConditions.Add(1, 5, str(threshold))   # xlCellValue, xlGreater
+        fc.Interior.Color = self._bgr(fill)
+    def chart(self, sheet, kind, data_range, cats_range, anchor, title):
+        ws = self._ws(sheet)
+        left, top = ws.Range(anchor).Left, ws.Range(anchor).Top
+        co = ws.ChartObjects().Add(left, top, 480, 260)
+        ch = co.Chart
+        ch.ChartType = {"bar": 51, "line": 4, "pie": 5}[kind]
+        ch.SetSourceData(ws.Range(data_range))
+        if cats_range: ch.SeriesCollection(1).XValues = ws.Range(cats_range)
+        if title: ch.HasTitle = True; ch.ChartTitle.Text = title
 
     def autofit(self, sheet): self._ws(sheet).UsedRange.Columns.AutoFit()
 
@@ -263,7 +344,28 @@ def run_steps(eng, cfg: ExcelConfig, ctx: RunContext) -> None:
         elif a == "add_sheet":
             eng.add_sheet(s.sheet); ctx.say(f"{i}. added sheet {s.sheet}")
         elif a == "format":
-            eng.fmt(s.sheet, s.cell, s.bold, s.number_format); ctx.say(f"{i}. formatted {where}")
+            eng.fmt(s.sheet, s.cell, bold=s.bold, number_format=s.number_format, fill=s.fill, font_color=s.font_color,
+                    font_size=s.font_size, align=s.align, border=s.border, wrap=s.wrap, merge=s.merge)
+            ctx.say(f"{i}. formatted {where}")
+        elif a == "rename_sheet":
+            eng.rename_sheet(s.sheet, str(s.value)); ctx.say(f"{i}. renamed sheet to {s.value}")
+        elif a == "generate_data":
+            rows = demo_sales(s.count, s.seed)
+            eng.set_range(s.sheet, s.cell, rows); ctx.say(f"{i}. generated {s.count} demo sales rows at {where}")
+        elif a == "formula_fill":
+            from openpyxl.utils.cell import coordinate_from_string
+            col, r0 = coordinate_from_string(s.cell)
+            for r in range(r0, r0 + s.count):
+                ctx.check(); eng.formula(s.sheet, f"{col}{r}", str(s.value).replace("{r}", str(r)))
+            ctx.say(f"{i}. filled {s.count} formulas down column {col}")
+        elif a == "chart":
+            eng.chart(s.sheet, s.kind, s.data_range, s.cats_range, s.cell, s.title); ctx.say(f"{i}. added {s.kind} chart '{s.title}'")
+        elif a == "conditional_format":
+            eng.cond_format(s.sheet, s.cell, s.threshold, s.fill or "FFC7CE"); ctx.say(f"{i}. highlight > {s.threshold} in {s.cell}")
+        elif a == "freeze":
+            eng.freeze(s.sheet, s.cell); ctx.say(f"{i}. froze panes at {s.cell}")
+        elif a == "set_width":
+            eng.set_width(s.sheet, s.cell, s.width); ctx.say(f"{i}. column {s.cell} width {s.width}")
         elif a == "autofit":
             eng.autofit(s.sheet); ctx.say(f"{i}. autofit columns")
         elif a == "run_macro":

@@ -84,7 +84,7 @@ class ExecutionEngine:
             run = _Run(task_id, exec_id)
             self._runs[task_id] = run
         log.info("Starting '%s' (%s, execution %s)", task.name, trigger, exec_id)
-        self._emit("started", task_id=task_id, exec_id=exec_id, task_name=task.name)
+        self._emit("started", task_id=task_id, exec_id=exec_id, task_name=task.name, task_type=task.type)
         self._pool.submit(self._execute, task, run)
         return exec_id
 
@@ -159,4 +159,4 @@ class ExecutionEngine:
                 self._runs.pop(run.task_id, None)
             log.info("Finished '%s': %s %s", task.name, status, error)
             self._emit("finished", task_id=task.id, exec_id=run.exec_id,
-                       task_name=task.name, status=status)
+                       task_name=task.name, task_type=task.type, status=status)

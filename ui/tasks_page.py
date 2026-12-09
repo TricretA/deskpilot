@@ -72,11 +72,12 @@ class TaskDialog(QDialog):
         if not data:
             return
         ttype, e = data
-        if e.get("ensure") == "scripts":
-            examples.create_sample_scripts()
+        if e.get("ensure"):
+            examples.ensure_files(e["ensure"])
         self.type.setCurrentIndex(self.type.findData(ttype))
         self.name.setText(e["name"]); self.desc.setText(e["description"])
         self.timeout.setValue(e.get("timeout", 300))
+        e = {**e, "config": {k: v for k, v in e["config"].items() if k != "timeout"}}
         self.form.set_values(e["config"])
         if e.get("ensure") == "scripts":
             QMessageBox.information(self, "Sample script created",
@@ -149,7 +150,8 @@ class TasksPage(QWidget):
         for key, label, fn in [("new", "New task", self.new), ("edit", "Edit", self.edit),
                                ("delete", "Delete", self.delete), ("toggle", "Enable/Disable", self.toggle),
                                ("run", "Run now", self.run), ("cancel", "Cancel run", self.cancel),
-                               ("inspect", "Inspect", self.inspect), ("procs", "Processes…", self.procs)]:
+                               ("inspect", "Inspect", self.inspect), ("procs", "Processes…", self.procs),
+                               ("mouse", "Mouse position…", self.mouse)]:
             b = QPushButton(label); b.clicked.connect(fn); bar.addWidget(b); self.btns[key] = b
         self.btns["new"].setObjectName("primary")
         bar.addStretch(1); lay.addLayout(bar)
@@ -249,3 +251,7 @@ class TasksPage(QWidget):
 
     def procs(self) -> None:
         ProcessDialog(self).exec()
+
+    def mouse(self) -> None:
+        from ui.components.banner import MousePositionDialog
+        MousePositionDialog(self).exec()

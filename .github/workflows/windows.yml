@@ -20,6 +20,11 @@ jobs:
         run: pip install -r requirements-dev.txt -r requirements-browser.txt
       - name: Tests (includes real Edge browser, PowerShell, registry tests)
         run: python -m pytest -v -rs
+      - name: REAL mouse/keyboard end-to-end on the Windows desktop
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python tools/screen_e2e.py
       - name: Build icon and executable
         run: |
           python tools/make_icon.py

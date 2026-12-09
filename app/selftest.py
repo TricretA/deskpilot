@@ -67,10 +67,16 @@ def run(core, window, qapp) -> bool:
             assert hasattr(window, "tray"), "tray available but not created"
         return f"system tray available: {avail}"
 
+    def screen_backend():
+        from automation.screen_backend import PyAutoGuiBackend
+        w, h = PyAutoGuiBackend().size()
+        return f"input control ready, screen {w}x{h}"
+
     check("engine end-to-end", engine_e2e)
     check("excel (file engine)", excel_engine)
     check("playwright (optional)", playwright_import)
     check("pywin32", pywin32_import)
+    check("screen automation (optional)", screen_backend)
     check("system tray", tray)
     lines = [f"{s:4} {n}: {d}" for n, s, d in results]
     ok = all(s == "PASS" or n.endswith("(optional)") for n, s, d in results)

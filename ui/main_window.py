@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QHBoxLayout, QLabel, 
                                QPushButton, QStackedWidget, QSystemTrayIcon, QVBoxLayout, QWidget)
 
 from ui.bridge import Bridge
+from ui.components.banner import ScreenBanner
 from ui.dashboard import DashboardPage
 from ui.history_page import HistoryPage
 from ui.icons import app_icon
@@ -25,6 +26,8 @@ class MainWindow(QMainWindow):
         self.core = core
         self.bridge = Bridge(core)
         self._quitting = False
+        self._banner_task: int | None = None
+        self.banner = ScreenBanner(self._stop_screen_task)
         self.setWindowTitle("DeskPilot"); self.setWindowIcon(app_icon()); self.resize(1100, 700)
         self.apply_theme(core.settings.get().theme)
 
@@ -61,7 +64,15 @@ class MainWindow(QMainWindow):
         self._status()
         self._tray()
 
+    def _stop_screen_task(self) -> None:
+        if self._banner_task is not None:
+            self.core.engine.cancel(self._banner_task)
+
     def _on_event(self, ev: str, payload: dict) -> None:
+        if ev == "started" and payload.get("task_type") == "screen":
+            self._banner_task = payload["task_id"]; self.banner.show_for(payload["task_name"])
+        elif ev == "finished" and payload.get("task_id") == self._banner_task:
+            self._banner_task = None; self.banner.hide()
         if ev == "notify":
             if hasattr(self, "tray"):
                 self.tray.showMessage(payload["title"], payload["message"], QSystemTrayIcon.MessageIcon.Information, 10000)
@@ -114,6 +125,7 @@ class MainWindow(QMainWindow):
         self.showNormal(); self.raise_(); self.activateWindow()
 
     def quit_app(self) -> None:
+        self.banner.hide()
         n = self.core.engine.running_count()
         if n and QMessageBox.question(self, "Quit DeskPilot", f"{n} task(s) are running and will be cancelled. Quit?") \
                 != QMessageBox.StandardButton.Yes:

@@ -79,6 +79,32 @@ def create_sample_scripts() -> list[Path]:
     return out
 
 
+def live_sheet_files() -> tuple[Path, Path]:
+    """(blank workbook, 40-row sales CSV with a Revenue formula per row) used by the live-typing demo."""
+    from automation.excel_automation import demo_sales
+    d = _ex_dir()
+    csvp, xlsx = d / "live_sales.csv", d / "live_blank.xlsx"
+    if not csvp.exists():
+        import csv
+        rows = demo_sales(40, seed=11)
+        with open(csvp, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(rows[0] + ["Revenue"])
+            for r, row in enumerate(rows[1:], start=2):
+                w.writerow(row + [f"=D{r}*E{r}"])
+    if not xlsx.exists():
+        import openpyxl
+        openpyxl.Workbook().save(xlsx)
+    return xlsx, csvp
+
+
+def ensure_files(kind: str) -> None:
+    if kind == "scripts":
+        create_sample_scripts()
+    elif kind == "live_sheet":
+        live_sheet_files()
+
+
 def _ex_dir() -> Path:
     d = data_dir() / "examples"
     d.mkdir(parents=True, exist_ok=True)
@@ -134,11 +160,76 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "format", "cell": "A1:D1", "bold": True},
                          {"action": "format", "cell": "D2:D6", "number_format": "0.00"},
                          {"action": "autofit"}]}),
+            E("COMPLEX: sales analytics workbook (data, formulas, charts, formatting)", "Sales analytics workbook",
+              "120 generated sales rows, revenue formulas, styled header, frozen panes, conditional highlighting, regional + product summary sheets with a bar chart and a pie chart",
+              {"workbook": str(ex / "sales_analytics.xlsx"), "create_if_missing": True, "backend": "file", "open_after": False,
+               "steps": [{"action": "rename_sheet", "value": "Data"},
+                         {"action": "generate_data", "cell": "A1", "kind": "sales", "count": 120, "seed": 7},
+                         {"action": "set_cell", "cell": "F1", "value": "Revenue"},
+                         {"action": "formula_fill", "cell": "F2", "count": 120, "value": "=D{r}*E{r}"},
+                         {"action": "format", "cell": "A1:F1", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF", "align": "center", "border": True},
+                         {"action": "format", "cell": "E2:F121", "number_format": "#,##0.00"},
+                         {"action": "freeze", "cell": "A2"},
+                         {"action": "conditional_format", "cell": "F2:F121", "threshold": 500, "fill": "C6EFCE"},
+                         {"action": "autofit"},
+                         {"action": "add_sheet", "sheet": "Summary"},
+                         {"action": "set_range", "sheet": "Summary", "cell": "A1", "values": [
+                             ["Region", "Revenue", "Avg order"],
+                             ["North", "=SUMIF(Data!B2:B121,A2,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A2,Data!F2:F121)"],
+                             ["South", "=SUMIF(Data!B2:B121,A3,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A3,Data!F2:F121)"],
+                             ["East", "=SUMIF(Data!B2:B121,A4,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A4,Data!F2:F121)"],
+                             ["West", "=SUMIF(Data!B2:B121,A5,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A5,Data!F2:F121)"],
+                             ["TOTAL", "=SUM(B2:B5)", "=AVERAGE(Data!F2:F121)"]]},
+                         {"action": "set_range", "sheet": "Summary", "cell": "A9", "values": [
+                             ["Product", "Units"],
+                             ["Pens", "=SUMIF(Data!C2:C121,A10,Data!D2:D121)"], ["Notebooks", "=SUMIF(Data!C2:C121,A11,Data!D2:D121)"],
+                             ["Staplers", "=SUMIF(Data!C2:C121,A12,Data!D2:D121)"], ["Markers", "=SUMIF(Data!C2:C121,A13,Data!D2:D121)"],
+                             ["Folders", "=SUMIF(Data!C2:C121,A14,Data!D2:D121)"], ["Lamps", "=SUMIF(Data!C2:C121,A15,Data!D2:D121)"]]},
+                         {"action": "format", "sheet": "Summary", "cell": "A1:C1", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF"},
+                         {"action": "format", "sheet": "Summary", "cell": "A9:B9", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF"},
+                         {"action": "format", "sheet": "Summary", "cell": "A6:C6", "bold": True, "fill": "DDEBF7"},
+                         {"action": "format", "sheet": "Summary", "cell": "B2:C6", "number_format": "#,##0.00"},
+                         {"action": "chart", "sheet": "Summary", "kind": "bar", "data_range": "B1:B5", "cats_range": "A2:A5", "cell": "E2", "title": "Revenue by region"},
+                         {"action": "chart", "sheet": "Summary", "kind": "pie", "data_range": "B9:B15", "cats_range": "A10:A15", "cell": "E22", "title": "Units by product"},
+                         {"action": "autofit", "sheet": "Summary"}]}),
             E("Add a row to a daily log workbook", "Daily log row", "Appends date + note on every run ({date} is filled in)",
               {"workbook": str(ex / "daily_log.xlsx"), "create_if_missing": True, "backend": "file",
                "steps": [{"action": "append_row", "values": [["{date} {time}", "Automated check ran", 1]]}]}),
             E("Open a workbook in your spreadsheet app", "Open sales report", "Saves nothing, just opens the file in its default app (GridCraft)",
               {"workbook": str(ex / "sales_report.xlsx"), "backend": "file", "save_on_finish": False, "open_after": True, "steps": []}),
+        ],
+        "screen": [
+            E("Mouse glide test (watch the pointer draw a square)", "Mouse glide test",
+              "Quickest way to see it work: the pointer glides around a square. Fail-safe: top-left corner stops it",
+              {"countdown_seconds": 3, "step_delay": 0.4, "move_duration": 1.0,
+               "steps": [{"action": "move", "x": 250, "y": 250}, {"action": "move", "x": 750, "y": 250},
+                         {"action": "move", "x": 750, "y": 550}, {"action": "move", "x": 250, "y": 550},
+                         {"action": "move", "x": 250, "y": 250}]}),
+            E("Calculator demo (Windows): type a calculation", "Calculator demo", "Opens Calculator and types 1234*56= slowly",
+              {"countdown_seconds": 3, "step_delay": 1.0, "type_interval": 0.3,
+               "steps": [{"action": "launch", "path": r"C:\Windows\System32\calc.exe"}, {"action": "wait", "seconds": 4},
+                         {"action": "type", "text": "1234*56="}, {"action": "wait", "seconds": 3},
+                         {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "calculator_{date}.png")}]}),
+            E("Notepad demo (Windows): type a letter slowly (~2 min)", "Notepad letter demo", "Opens Notepad and types a few paragraphs like a person would",
+              {"countdown_seconds": 4, "step_delay": 1.2, "type_interval": 0.12,
+               "steps": [{"action": "launch", "path": r"C:\Windows\System32\notepad.exe"}, {"action": "wait", "seconds": 4},
+                         {"action": "type", "text": "Weekly status - {date}\n\n"},
+                         {"action": "type", "text": "Hi team,\nHere is what I finished this week with DeskPilot:\n"},
+                         {"action": "type", "text": "- Backed up my documents\n- Built the sales analytics workbook\n- Cleaned my Downloads folder\n\n"},
+                         {"action": "type", "text": "Next week I will automate the monthly report.\n\nThanks!\n"},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2}]}, timeout=900),
+            E("LIVE: build a sales sheet in your spreadsheet app (GridCraft/Excel), ~6 minutes", "Live sales sheet",
+              "Opens a blank workbook in your default spreadsheet app, then types 40 rows x 6 columns (with formulas), bolds the header, adds a total. Works with any app that behaves like Excel (Tab = next cell, Enter = next row)",
+              {"countdown_seconds": 5, "step_delay": 1.0, "type_interval": 0.1, "cell_delay": 0.4,
+               "steps": [{"action": "launch", "path": str(ex / "live_blank.xlsx")}, {"action": "wait", "seconds": 10},
+                         {"action": "note", "text": "Spreadsheet should be open with cell A1 selected"},
+                         {"action": "type_table", "path": str(ex / "live_sales.csv")},
+                         {"action": "type", "text": "TOTAL"}, {"action": "press", "keys": "tab", "times": 5},
+                         {"action": "type", "text": "=SUM(F2:F41)"}, {"action": "press", "keys": "enter"},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "hotkey", "keys": "shift+right", "times": 5},
+                         {"action": "hotkey", "keys": "ctrl+b"}, {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2},
+                         {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "live_sheet_{date}.png")}]},
+              ensure="live_sheet", timeout=3600),
         ],
         "browser": [
             E("Read a page headline", "Read headline", "Opens a page and reports the main heading",

@@ -3,7 +3,7 @@ import sys
 from PyInstaller.utils.hooks import collect_all
 extra_datas, extra_bins, extra_hidden = [], [], []
 if sys.platform == "win32":
-    extra_hidden += ["win32com", "win32com.client", "pythoncom", "pywintypes", "winreg"]
+    extra_hidden += ["pygetwindow", "pyrect", "win32com", "win32com.client", "pythoncom", "pywintypes", "winreg"]
 try:  # optional browser module: bundle Playwright's driver if it is installed in the build env
     import playwright  # noqa: F401
     d, b, h = collect_all("playwright")
@@ -12,7 +12,7 @@ except ImportError:
     pass
 a = Analysis(
     ["main.py"], pathex=["."], datas=extra_datas, binaries=extra_bins,
-    hiddenimports=[*extra_hidden, "openpyxl", "tzlocal", *(["tzdata"] if sys.platform == "win32" else []), "apscheduler.triggers.date", "apscheduler.triggers.cron",
+    hiddenimports=[*extra_hidden, "pyautogui", "pyscreeze", "pymsgbox", "pytweening", "PIL", "openpyxl", "tzlocal", *(["tzdata"] if sys.platform == "win32" else []), "apscheduler.triggers.date", "apscheduler.triggers.cron",
                    "apscheduler.triggers.interval", "apscheduler.executors.pool",
                    "apscheduler.jobstores.memory", "psutil"],
     excludes=["tkinter", "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtPdf",

@@ -204,13 +204,13 @@ def test_excel_task_through_dialog_and_run(win, qapp, tmp_path):
 def test_every_example_validates_and_loads_into_the_editor(win, qapp):
     from ui import examples
     all_ex = examples.build_examples()
-    assert set(all_ex) == {"file", "script", "excel", "browser", "process", "launch", "download", "textfile", "notify", "chain"}
+    assert set(all_ex) == {"file", "script", "excel", "browser", "process", "launch", "download", "textfile", "notify", "chain", "screen"}
     n = 0
     for ttype, lst in all_ex.items():
         for e in lst:
             Task(name=e["name"], type=ttype, config=e["config"])        # must validate as written
             n += 1
-    assert n >= 18
+    assert n >= 24
     d = TaskDialog(win)
     idx = next(i for i in range(d.example.count()) if d.example.itemText(i).endswith("Sales report from a CSV (works with GridCraft)"))
     d.example.setCurrentIndex(idx)
@@ -252,3 +252,23 @@ def test_scheduler_test_button_creates_one_time_schedule_that_fires(win, qapp):
     spec = win.core.db.get_schedule(t.id)
     assert spec.kind == "once" and 50 <= (spec.run_at - __import__("datetime").datetime.now()).total_seconds() <= 61
     assert win.core.scheduler.next_run(t.id) is not None
+
+
+def test_screen_task_shows_stop_banner_and_stop_cancels_it(win, qapp, monkeypatch):
+    from automation import screen_automation as sa
+    from tests.test_screen import FakeBackend
+    monkeypatch.setattr(sa, "_backend_factory", lambda: FakeBackend())
+    t = win.core.tasks.create(Task(name="Live", type="screen", config={
+        "steps": [{"action": "wait", "seconds": 30}], "countdown_seconds": 0, "step_delay": 0}))
+    win.core.engine.submit(t.id, "manual", confirmed=True)
+    assert pump(qapp, lambda: win.banner.isVisible()) and "Live" in win.banner.label.text()
+    win.banner.findChild(__import__("PySide6.QtWidgets", fromlist=["QPushButton"]).QPushButton).click()   # STOP
+    hp = dict(win.pages)["Execution History"]
+    assert pump(qapp, lambda: hp.table.rowCount() == 1 and hp.table.item(0, 4).text() == "cancelled")
+    assert pump(qapp, lambda: not win.banner.isVisible())
+
+
+def test_every_screen_example_builds_its_support_files(win):
+    from ui import examples
+    xlsx, csvp = examples.live_sheet_files()
+    assert xlsx.exists() and len(csvp.read_text().splitlines()) == 41 and "=D2*E2" in csvp.read_text()

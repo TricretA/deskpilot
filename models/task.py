@@ -1,6 +1,7 @@
 """Task model and per-type configuration validation."""
 from __future__ import annotations
 
+import re
 import shlex
 from pathlib import PurePath
 from typing import Literal
@@ -8,7 +9,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TaskType = Literal["file", "script", "browser", "process", "excel", "launch", "download", "textfile", "notify", "chain"]
+TaskType = Literal["file", "script", "browser", "process", "excel", "launch", "download", "textfile", "notify", "chain", "screen"]
 TYPE_LABELS = {
     "file": "File automation",
     "script": "Script",
@@ -20,6 +21,7 @@ TYPE_LABELS = {
     "textfile": "Write / append text file",
     "notify": "Desktop reminder",
     "chain": "Task chain (run several tasks)",
+    "screen": "Screen automation (mouse + keyboard)",
 }
 
 
@@ -135,7 +137,8 @@ class ProcessConfig(BaseModel):
 
 class ExcelStep(BaseModel):
     action: Literal["set_cell", "set_range", "formula", "import_csv", "read_range", "add_sheet",
-                    "format", "autofit", "run_macro", "save_as", "export_pdf", "append_row"]
+                    "format", "autofit", "run_macro", "save_as", "export_pdf", "append_row",
+                    "rename_sheet", "generate_data", "formula_fill", "chart", "conditional_format", "freeze", "set_width"]
     sheet: str = ""
     cell: str = ""                 # A1, or a range such as A1:C3 (read_range / format)
     value: str | int | float | bool | None = None
@@ -144,6 +147,21 @@ class ExcelStep(BaseModel):
     macro: str = ""
     bold: bool | None = None
     number_format: str = ""
+    fill: str = ""                  # hex colour, e.g. 1F4E78
+    font_color: str = ""
+    font_size: int | None = Field(None, ge=6, le=72)
+    align: Literal["", "left", "center", "right"] = ""
+    border: bool | None = None
+    wrap: bool | None = None
+    merge: bool | None = None
+    count: int = Field(0, ge=0, le=100000)   # generate_data / formula_fill: number of rows
+    seed: int = 1
+    kind: str = ""                  # generate_data: "sales";  chart: bar | line | pie
+    title: str = ""                 # chart title
+    data_range: str = ""            # chart values incl. header, e.g. B1:B5
+    cats_range: str = ""            # chart category labels, e.g. A2:A5
+    threshold: float | None = None  # conditional_format: highlight cells greater than this
+    width: float | None = Field(None, ge=1, le=255)
 
     @model_validator(mode="after")
     def _check(self) -> "ExcelStep":
@@ -165,8 +183,27 @@ class ExcelStep(BaseModel):
             raise ValueError("'run_macro' needs a macro name")
         if a == "add_sheet" and not self.sheet:
             raise ValueError("'add_sheet' needs a sheet name")
-        if a == "format" and self.bold is None and not self.number_format:
-            raise ValueError("'format' needs bold and/or number_format")
+        fmt_any = any([self.bold is not None, self.number_format, self.fill, self.font_color, self.font_size,
+                       self.align, self.border is not None, self.wrap is not None, self.merge is not None])
+        if a == "format" and not fmt_any:
+            raise ValueError("'format' needs at least one of bold, number_format, fill, font_color, font_size, align, border, wrap, merge")
+        for col in (self.fill, self.font_color):
+            if col and not re.fullmatch(r"[0-9A-Fa-f]{6}", col):
+                raise ValueError("colours are 6-digit hex like 1F4E78")
+        if a == "rename_sheet" and not str(self.value or "").strip():
+            raise ValueError("'rename_sheet' needs the new name in value")
+        if a == "generate_data" and (self.kind != "sales" or not self.count or not self.cell):
+            raise ValueError("'generate_data' needs cell, count and kind 'sales'")
+        if a == "formula_fill" and (not self.count or not self.cell or "{r}" not in str(self.value or "")):
+            raise ValueError("'formula_fill' needs cell, count and a value like =D{r}*E{r}")
+        if a == "chart" and (self.kind not in ("bar", "line", "pie") or not self.data_range or not self.cell):
+            raise ValueError("'chart' needs kind (bar/line/pie), data_range, and cell (where to place it)")
+        if a == "conditional_format" and (self.threshold is None or not self.cell):
+            raise ValueError("'conditional_format' needs cell (range) and threshold")
+        if a == "freeze" and not self.cell:
+            raise ValueError("'freeze' needs the first unfrozen cell, e.g. A2")
+        if a == "set_width" and (self.width is None or not self.cell):
+            raise ValueError("'set_width' needs cell (a column letter like B) and width")
         return self
 
 
@@ -259,7 +296,73 @@ class ChainConfig(BaseModel):
         return v
 
 
+class ScreenStep(BaseModel):
+    action: Literal["launch", "wait", "focus_window", "move", "click", "double_click", "right_click", "click_image",
+                    "type", "type_table", "press", "hotkey", "scroll", "screenshot", "note"]
+    x: int | None = Field(None, ge=0, le=20000)
+    y: int | None = Field(None, ge=0, le=20000)
+    text: str = ""                  # type / focus_window title / note / launch args
+    keys: str = ""                  # press: "enter"   hotkey: "ctrl+s"
+    times: int = Field(1, ge=1, le=500)
+    amount: int = Field(0, ge=-5000, le=5000)      # scroll: positive = up, negative = down
+    seconds: float = Field(0, ge=0, le=3600)
+    path: str = ""                  # launch target / click_image template / screenshot output / type_table csv
+    rows: list[list[str | int | float | None]] = Field(default_factory=list)
+    timeout: float = Field(15, ge=0.5, le=600)       # click_image: how long to wait for the picture
+    confidence: float = Field(0.9, ge=0.1, le=1.0)
+
+    @model_validator(mode="after")
+    def _check(self) -> "ScreenStep":
+        a = self.action
+        if a == "launch" and not self.path:
+            raise ValueError("'launch' needs a program or file path")
+        if a == "wait" and self.seconds <= 0:
+            raise ValueError("'wait' needs seconds > 0")
+        if a == "focus_window" and not self.text:
+            raise ValueError("'focus_window' needs part of the window title in 'text'")
+        if a in ("move",) and (self.x is None or self.y is None):
+            raise ValueError("'move' needs x and y")
+        if (self.x is None) != (self.y is None):
+            raise ValueError("give both x and y, or neither")
+        if a == "click_image" and not self.path:
+            raise ValueError("'click_image' needs the path of a PNG of the button/icon")
+        if a == "type" and not self.text:
+            raise ValueError("'type' needs text")
+        if a == "type_table" and not (self.rows or self.path):
+            raise ValueError("'type_table' needs rows or a CSV path")
+        if a == "press" and not self.keys:
+            raise ValueError("'press' needs a key name, e.g. enter, tab, down")
+        if a == "hotkey" and "+" not in self.keys and len(self.keys) > 1:
+            raise ValueError("'hotkey' needs keys joined with +, e.g. ctrl+s")
+        if a == "hotkey" and not self.keys:
+            raise ValueError("'hotkey' needs keys, e.g. ctrl+s")
+        if a == "scroll" and self.amount == 0:
+            raise ValueError("'scroll' needs a non-zero amount (negative = down)")
+        if a == "screenshot" and not self.path:
+            raise ValueError("'screenshot' needs an output path (.png)")
+        return self
+
+
+class ScreenConfig(BaseModel):
+    steps: list[ScreenStep]
+    countdown_seconds: int = Field(5, ge=0, le=120)     # time to take your hands off before anything moves
+    step_delay: float = Field(0.8, ge=0, le=60)         # pause after every step (fixed, so you can follow along)
+    move_duration: float = Field(0.7, ge=0, le=10)      # seconds the pointer takes to glide to a target
+    type_interval: float = Field(0.08, ge=0, le=2)      # seconds between typed characters
+    cell_delay: float = Field(0.35, ge=0, le=30)        # type_table: pause between cells
+
+    @field_validator("steps")
+    @classmethod
+    def _steps(cls, v):
+        if not v:
+            raise ValueError("add at least one step")
+        if len(v) > 2000:
+            raise ValueError("too many steps (max 2000)")
+        return v
+
+
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
+    "screen": ScreenConfig,
     "download": DownloadConfig,
     "textfile": TextFileConfig,
     "notify": NotifyConfig,

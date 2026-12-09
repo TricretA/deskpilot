@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFormLayout, QLabel, QLineEdit, QPlainTextEdit,
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFormLayout, QLabel, QLineEdit, QPlainTextEdit,
                                QSpinBox, QWidget)
 
 from ui.components.widgets import PathEdit
@@ -83,6 +83,15 @@ FIELDS: dict[str, list[F]] = {
         F("tasks", "Task names (in order)", "csv", default=[], hint="Existing task names, comma separated"),
         F("stop_on_failure", "Stop if a step fails", "bool", default=True),
     ],
+    "screen": [
+        F("countdown_seconds", "Countdown before starting (s)", "int", default=5, hint="Time to take your hands off the mouse/keyboard"),
+        F("step_delay", "Pause after each step (s)", "float", default=0.8, hint="Higher = slower and easier to watch"),
+        F("move_duration", "Mouse glide time (s)", "float", default=0.7, hint="How long the pointer takes to travel to a target"),
+        F("type_interval", "Delay between typed characters (s)", "float", default=0.08),
+        F("cell_delay", "Delay between table cells (s)", "float", default=0.35),
+        F("steps", "Steps (JSON)", "json", default=[],
+          hint='[{"action":"launch","path":"C:/Windows/System32/notepad.exe"},{"action":"wait","seconds":3},{"action":"type","text":"Hello"},{"action":"hotkey","keys":"ctrl+s"}]'),
+    ],
     "launch": [
         F("mode", "Mode", "combo", ["document", "program"], "document",
           hint="document = open with its default app (e.g. a PDF); program = start an .exe"),
@@ -127,6 +136,8 @@ class ConfigForm(QWidget):
             return QCheckBox()
         if f.kind == "int":
             w = QSpinBox(); w.setRange(0, 4_000_000); return w
+        if f.kind == "float":
+            w = QDoubleSpinBox(); w.setRange(0, 3600); w.setDecimals(2); w.setSingleStep(0.1); return w
         if f.kind == "json":
             w = QPlainTextEdit(); w.setFixedHeight(110)
             w.setPlaceholderText(f.hint); return w
@@ -149,6 +160,7 @@ class ConfigForm(QWidget):
             elif f.kind == "combo": w.setCurrentText(str(v))
             elif f.kind == "bool": w.setChecked(bool(v))
             elif f.kind == "int": w.setValue(int(v or 0))
+            elif f.kind == "float": w.setValue(float(v or 0))
             elif f.kind == "csv": w.setText(", ".join(v))
             elif f.kind == "json": w.setPlainText(json.dumps(v, indent=2) if v else "")
             else: w.setText(str(v or ""))
@@ -161,6 +173,7 @@ class ConfigForm(QWidget):
             if f.kind.startswith("path_"): v = w.text()
             elif f.kind == "combo": v = w.currentText()
             elif f.kind == "bool": v = w.isChecked()
+            elif f.kind == "float": v = w.value()
             elif f.kind == "int": v = (w.value() or None) if f.none_if_zero else w.value()
             elif f.kind == "csv": v = [x.strip() for x in w.text().split(",") if x.strip()]
             elif f.kind == "json":

@@ -1,0 +1,137 @@
+"""Screen automation: visibly drives the mouse and keyboard to operate any desktop application.
+
+Deliberately plain: every step is something YOU wrote, runs at fixed, configurable speed (slow enough to
+watch), is logged, and can be stopped at any moment (Cancel, Emergency stop, the on-screen STOP button, or by
+throwing the mouse into the top-left screen corner). It has no random jitter, no idle/keep-awake mode and
+no features aimed at imitating presence.
+"""
+from __future__ import annotations
+
+import subprocess
+import time
+from pathlib import Path
+
+from automation.base import AutomationError, RunContext, expand_vars, split_args
+from automation.excel_automation import read_csv
+from models.task import ScreenConfig, ScreenStep, Task
+
+_backend_factory = None   # tests replace this
+
+
+def get_backend():
+    if _backend_factory is not None:
+        return _backend_factory()
+    from automation.screen_backend import PyAutoGuiBackend
+    return PyAutoGuiBackend()
+
+
+def _sleep(ctx: RunContext, seconds: float) -> None:
+    """Cancellable sleep."""
+    end = time.monotonic() + seconds
+    while True:
+        ctx.check()
+        left = end - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(0.1, left))
+
+
+def _launch(step: ScreenStep, ctx: RunContext) -> None:
+    from automation.launch import open_document
+    p = Path(step.path).expanduser()
+    if p.suffix.lower() in (".exe", ".com"):
+        if not p.exists():
+            raise AutomationError(f"Program not found: {p}")
+        subprocess.Popen([str(p), *split_args(step.text)], stdin=subprocess.DEVNULL)
+        ctx.say(f"launched {p.name}")
+    elif p.exists():
+        open_document(p, ctx)
+    else:
+        raise AutomationError(f"Not found: {p}")
+
+
+def _type_table(be, step: ScreenStep, cfg: ScreenConfig, ctx: RunContext) -> int:
+    rows = step.rows or read_csv(step.path)
+    cells = 0
+    for r, row in enumerate(rows):
+        for c, v in enumerate(row):
+            ctx.check()
+            text = "" if v is None else expand_vars(str(v))
+            if text:
+                be.write(text, cfg.type_interval)
+            cells += 1
+            if c < len(row) - 1:
+                be.press("tab", 1)
+            _sleep(ctx, cfg.cell_delay)
+        be.press("enter", 1)
+        ctx.say(f"  row {r + 1}/{len(rows)} typed")
+    return cells
+
+
+def run(task: Task, ctx: RunContext) -> None:
+    cfg: ScreenConfig = task.typed_config()
+    be = get_backend()
+    abort = getattr(be, "failsafe_exception", lambda: ())()
+    w, h = be.size()
+    ctx.say(f"Screen {w}x{h}. Fail-safe: move the mouse to the top-left corner to abort.")
+    if cfg.countdown_seconds:
+        ctx.notify("DeskPilot screen automation",
+                   f"Starting in {cfg.countdown_seconds}s. Take your hands off the mouse and keyboard. "
+                   "STOP button or top-left corner aborts.")
+        _sleep(ctx, cfg.countdown_seconds)
+    try:
+        for i, s in enumerate(cfg.steps, 1):
+            ctx.check()
+            a = s.action
+            if s.x is not None and (s.x >= w or s.y >= h):
+                raise AutomationError(f"Step {i}: position ({s.x},{s.y}) is outside the {w}x{h} screen")
+            if a == "launch":
+                _launch(s, ctx)
+            elif a == "wait":
+                _sleep(ctx, s.seconds); ctx.say(f"{i}. waited {s.seconds}s")
+            elif a == "focus_window":
+                if not be.focus_window(s.text):
+                    raise AutomationError(f"Step {i}: no window with title containing '{s.text}'")
+                ctx.say(f"{i}. focused window '{s.text}'")
+            elif a == "move":
+                be.move(s.x, s.y, cfg.move_duration); ctx.say(f"{i}. moved to ({s.x},{s.y})")
+            elif a in ("click", "double_click", "right_click"):
+                be.click(s.x, s.y, "right" if a == "right_click" else "left", 2 if a == "double_click" else s.times,
+                         cfg.move_duration)
+                ctx.say(f"{i}. {a} at {'(%d,%d)' % (s.x, s.y) if s.x is not None else 'current position'}")
+            elif a == "click_image":
+                end = time.monotonic() + s.timeout
+                pos = None
+                while pos is None:
+                    ctx.check()
+                    pos = be.locate(str(Path(s.path).expanduser()), s.confidence)
+                    if pos is None:
+                        if time.monotonic() > end:
+                            raise AutomationError(f"Step {i}: image not found on screen within {s.timeout:g}s: {s.path}")
+                        time.sleep(0.4)
+                be.click(pos[0], pos[1], "left", s.times, cfg.move_duration)
+                ctx.say(f"{i}. clicked image at {pos}")
+            elif a == "type":
+                text = expand_vars(s.text)
+                be.write(text, cfg.type_interval); ctx.say(f"{i}. typed {len(text)} character(s)")
+            elif a == "type_table":
+                ctx.say(f"{i}. typing table...")
+                n = _type_table(be, s, cfg, ctx); ctx.say(f"{i}. typed {n} cell(s)")
+            elif a == "press":
+                be.press(s.keys.lower(), s.times); ctx.say(f"{i}. pressed {s.keys} x{s.times}")
+            elif a == "hotkey":
+                for _ in range(s.times):
+                    ctx.check(); be.hotkey([k.strip().lower() for k in s.keys.split("+")]); _sleep(ctx, 0.15)
+                ctx.say(f"{i}. hotkey {s.keys} x{s.times}")
+            elif a == "scroll":
+                be.scroll(s.amount); ctx.say(f"{i}. scrolled")
+            elif a == "screenshot":
+                be.screenshot(Path(expand_vars(s.path)).expanduser()); ctx.say(f"{i}. screenshot -> {s.path}")
+            elif a == "note":
+                ctx.say(f"{i}. NOTE: {s.text}")
+            if a != "wait":
+                _sleep(ctx, cfg.step_delay)
+    except Exception as e:
+        if abort and isinstance(e, abort):
+            raise AutomationError("Aborted by fail-safe (mouse moved to the top-left corner)") from None
+        raise

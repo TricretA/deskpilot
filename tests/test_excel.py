@@ -125,3 +125,39 @@ def test_com_adapter_logic_against_fake_excel_objects(tmp_path, monkeypatch):
     assert ("resize", "B2", 2, 2) in log and ("Formula", "C1", "=1+1") in log
     assert ("run", "'w.xlsx'!Refresh") in log and ("pdf", 0) in log
     assert log[-3:] == ["wbclose", "quit", "couninit"]          # Excel always shut down
+
+
+def test_complex_workbook_charts_conditional_fills_freeze_and_generated_data(tmp_path):
+    import openpyxl
+    p = tmp_path / "big.xlsx"
+    steps = [{"action": "rename_sheet", "value": "Data"},
+             {"action": "generate_data", "cell": "A1", "kind": "sales", "count": 60, "seed": 7},
+             {"action": "set_cell", "cell": "F1", "value": "Revenue"},
+             {"action": "formula_fill", "cell": "F2", "count": 60, "value": "=D{r}*E{r}"},
+             {"action": "format", "cell": "A1:F1", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF", "align": "center", "border": True},
+             {"action": "format", "cell": "E2:F61", "number_format": "#,##0.00"},
+             {"action": "freeze", "cell": "A2"}, {"action": "set_width", "cell": "B", "width": 18},
+             {"action": "conditional_format", "cell": "F2:F61", "threshold": 100},
+             {"action": "add_sheet", "sheet": "Summary"},
+             {"action": "set_range", "sheet": "Summary", "cell": "A1", "values": [["Region", "Revenue"], ["North", "=SUMIF(Data!B2:B61,A2,Data!F2:F61)"], ["South", "=SUMIF(Data!B2:B61,A3,Data!F2:F61)"]]},
+             {"action": "chart", "sheet": "Summary", "kind": "bar", "data_range": "B1:B3", "cats_range": "A2:A3", "cell": "D2", "title": "Revenue by region"},
+             {"action": "chart", "sheet": "Summary", "kind": "pie", "data_range": "B1:B3", "cats_range": "A2:A3", "cell": "D22"}]
+    c = ctx(); ex.run(xtask(p, steps, create_if_missing=True), c)
+    wb = openpyxl.load_workbook(p)
+    d = wb["Data"]
+    assert d.max_row == 61 and d["F61"].value == "=D61*E61" and d.freeze_panes == "A2"
+    assert d["A1"].fill.start_color.rgb.endswith("1F4E78") and d["A1"].font.bold and d["A1"].alignment.horizontal == "center"
+    assert d["E2"].number_format == "#,##0.00" and d.column_dimensions["B"].width == 18
+    assert len(d.conditional_formatting) == 1
+    assert len(wb["Summary"]._charts) == 2 and wb["Summary"]["B2"].value.startswith("=SUMIF")
+    assert ex.demo_sales(60, 7) == ex.demo_sales(60, 7) and ex.demo_sales(5, 1) != ex.demo_sales(5, 2)   # deterministic
+
+
+@pytest.mark.parametrize("bad", [{"action": "chart", "kind": "radar", "data_range": "A1:A2", "cell": "C1"},
+                                 {"action": "format", "cell": "A1", "fill": "red"},
+                                 {"action": "generate_data", "cell": "A1", "kind": "sales"},
+                                 {"action": "formula_fill", "cell": "A1", "count": 3, "value": "=1"},
+                                 {"action": "freeze"}, {"action": "conditional_format", "cell": "A1"}])
+def test_invalid_new_excel_steps(tmp_path, bad):
+    with pytest.raises(Exception):
+        xtask(tmp_path / "a.xlsx", [bad])

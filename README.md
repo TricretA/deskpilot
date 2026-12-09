@@ -12,6 +12,7 @@ activity-tracking software. There is intentionally no such feature.
 | Task type | Examples |
 |---|---|
 | **Excel workbook** | Works with **GridCraft, LibreOffice and any `.xlsx` app** (default "file" engine: edits the workbook file directly, no Excel needed; "Open afterwards" opens it in your spreadsheet app). Open/create a workbook, append log rows, import a CSV, write cells/ranges, formulas, bold/number formats, autofit, add sheets, **run macros**, **export PDF**, save/save-as. With Microsoft Excel installed it drives the real application through COM (visible window optional, formulas actually recalculate). Without Excel it edits `.xlsx/.xlsm` files directly. |
+| **Screen automation** | **Visibly operates the screen**: the mouse pointer glides to targets and clicks, keys are really typed, hotkeys, `type_table` (types rows of cells with Tab/Enter into any spreadsheet), click-by-image, focus a window, launch apps, screenshots. Speed is yours to set (pause per step, glide time, typing delay) so you can watch it work for minutes. |
 | **File automation** | move, copy, rename, organize by type, zip, duplicate report, timestamped backups, folder change monitor; "older than N days" filter |
 | **Script** | approved `.py` / `.ps1` with args, working directory, timeout, captured output |
 | **Browser** | Edge/Chromium via Playwright: open pages, click, fill forms, extract text, download files, limited to domains you list |
@@ -24,12 +25,20 @@ activity-tracking software. There is intentionally no such feature.
 
 Example "monthly report" job: Excel task = import `sales.csv` at A1 -> formula `=SUM(B2:B500)` -> format header bold -> export PDF,
 scheduled for the 1st of each month. All of this uses the applications' own APIs (COM, files, Playwright).
-DeskPilot deliberately does **not** synthesize keyboard/mouse input or imitate a person at the keyboard, and it never
-touches activity-tracking software: automation runs are not user activity and are not meant to look like it.
+**Screen automation guardrails.** It performs exactly the steps you wrote, at fixed pacing, and logs each one.
+A red always-on-top banner with a STOP button is shown while it runs; Emergency stop and Cancel also work, and
+slamming the mouse into the **top-left screen corner** aborts instantly (fail-safe). A countdown (default 5 s) lets
+you take your hands off first. It has no random jitter, no idle/keep-awake mode and nothing aimed at imitating
+presence or at any monitoring software.
 
 **Examples built in:** Tasks > New task > *Example* drop-down fills the form with ready-to-run examples for every type
 (including sample CSV/scripts). Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
 **Try the scheduler:** Scheduler > select a task > *Test: run in 1 minute*.
+
+**Finding coordinates:** Tasks > *Mouse position...* shows live pointer x,y (same coordinate space the automation uses).
+For buttons whose position changes, save a small PNG of the button and use the `click_image` step.
+Screen steps: `launch, wait, focus_window, move, click, double_click, right_click, click_image, type, type_table, press, hotkey, scroll, screenshot, note`.
+Typing supports plain keyboard characters (ASCII). Test it first with the built-in *Mouse glide test* example.
 
 ## Run (development)
 
@@ -46,6 +55,7 @@ Optional browser tasks: `pip install -r requirements-browser.txt && playwright i
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest -q -rs         # ~98 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
+xvfb-run -a python tools/screen_e2e.py   # (Linux) REAL mouse+keyboard test in a real window; Windows: python tools/screen_e2e.py
 python main.py --self-test      # end-to-end check of the app/exe; prints PASS/FAIL per subsystem
 ```
 
