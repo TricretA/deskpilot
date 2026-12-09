@@ -19,17 +19,19 @@ class F:
     default: object = ""
     when: tuple[str, set] | None = None   # (other_key, values) -> only shown for those values
     hint: str = ""
+    none_if_zero: bool = False
 
 
 FIELDS: dict[str, list[F]] = {
     "file": [
-        F("operation", "Operation", "combo", ["move", "copy", "rename", "organize", "duplicates", "backup", "monitor"], "copy",
+        F("operation", "Operation", "combo", ["move", "copy", "rename", "organize", "duplicates", "backup", "monitor", "zip"], "copy",
           hint="move/rename/organize change files and need authorization for scheduled runs."),
         F("source", "Source", "path_any", hint="Folder (or single file for move/copy)"),
         F("destination", "Destination folder", "path_dir",
-          when=("operation", {"move", "copy", "backup", "organize"}), hint="organize: optional, defaults to the source folder"),
+          when=("operation", {"move", "copy", "backup", "organize", "zip"}), hint="organize: optional, defaults to the source folder"),
         F("pattern", "File pattern", "text", default="*", hint="e.g. *.pdf"),
         F("recursive", "Include subfolders", "bool", default=False),
+        F("older_than_days", "Only files older than (days)", "int", default=0, hint="0 = any age"),
         F("rename_find", "Find text", "text", when=("operation", {"rename"})),
         F("rename_replace", "Replace with", "text", when=("operation", {"rename"})),
         F("overwrite", "Overwrite existing files", "bool", default=False, when=("operation", {"move", "copy"})),
@@ -53,12 +55,33 @@ FIELDS: dict[str, list[F]] = {
     "excel": [
         F("workbook", "Workbook (.xlsx/.xlsm/.xls)", "path_file"),
         F("create_if_missing", "Create workbook if missing", "bool", default=False),
-        F("backend", "Engine", "combo", ["auto", "excel", "openpyxl"], "auto",
-          hint="auto = real Microsoft Excel if installed (macros, recalculation, PDF), else file-only mode"),
+        F("backend", "Engine", "combo", ["file", "excel", "auto"], "file",
+          hint="file = edit the .xlsx directly (GridCraft, LibreOffice, any app; recommended). excel = drive real Microsoft Excel (macros, PDF). auto = try Excel, fall back to file"),
         F("visible", "Show Excel window while working", "bool", default=False),
         F("save_on_finish", "Save workbook at the end", "bool", default=True),
+        F("open_after", "Open the workbook afterwards (in GridCraft / Excel / ...)", "bool", default=False),
         F("steps", "Steps (JSON)", "json", default=[],
           hint='[{"action":"import_csv","cell":"A1","path":"C:/data/sales.csv"},{"action":"formula","cell":"D2","value":"=SUM(B2:C2)"},{"action":"export_pdf","path":"C:/out/report.pdf"}]'),
+    ],
+    "download": [
+        F("url", "URL", "text", hint="https://..."),
+        F("destination", "Save into folder", "path_dir"),
+        F("filename", "File name (optional)", "text", hint="default: taken from the URL"),
+        F("overwrite", "Overwrite if it exists", "bool", default=False),
+        F("max_mb", "Maximum size (MB)", "int", default=500),
+    ],
+    "textfile": [
+        F("path", "Text file", "path_file", hint="Created if missing"),
+        F("text", "Text to write", "text", hint="{date} {time} {datetime} are filled in"),
+        F("mode", "Mode", "combo", ["append", "overwrite"], "append"),
+    ],
+    "notify": [
+        F("title", "Title", "text", default="DeskPilot"),
+        F("message", "Message", "text"),
+    ],
+    "chain": [
+        F("tasks", "Task names (in order)", "csv", default=[], hint="Existing task names, comma separated"),
+        F("stop_on_failure", "Stop if a step fails", "bool", default=True),
     ],
     "launch": [
         F("mode", "Mode", "combo", ["document", "program"], "document",
@@ -70,7 +93,7 @@ FIELDS: dict[str, list[F]] = {
     ],
     "process": [
         F("action", "Action", "combo", ["list", "terminate"], "list"),
-        F("pid", "PID", "int", default=0, when=("action", {"terminate"}), hint="0 = use name instead"),
+        F("pid", "PID", "int", default=0, when=("action", {"terminate"}), hint="0 = use name instead", none_if_zero=True),
         F("name", "Exact process name", "text", when=("action", {"terminate"})),
         F("force", "Force kill", "bool", default=False, when=("action", {"terminate"})),
     ],
@@ -138,7 +161,7 @@ class ConfigForm(QWidget):
             if f.kind.startswith("path_"): v = w.text()
             elif f.kind == "combo": v = w.currentText()
             elif f.kind == "bool": v = w.isChecked()
-            elif f.kind == "int": v = w.value() or None
+            elif f.kind == "int": v = (w.value() or None) if f.none_if_zero else w.value()
             elif f.kind == "csv": v = [x.strip() for x in w.text().split(",") if x.strip()]
             elif f.kind == "json":
                 txt = w.toPlainText().strip()

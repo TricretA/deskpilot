@@ -1,5 +1,5 @@
 """Handler registry: task type -> run(task, ctx)."""
-from automation import browser_automation, excel_automation, launch, file_operations, process_management, script_execution
+from automation import browser_automation, chain, download, excel_automation, launch, notify, textfile, file_operations, process_management, script_execution
 
 HANDLERS = {
     "file": file_operations.run,
@@ -8,4 +8,8 @@ HANDLERS = {
     "process": process_management.run,
     "excel": excel_automation.run,
     "launch": launch.run,
+    "download": download.run,
+    "textfile": textfile.run,
+    "notify": notify.run,
+    "chain": chain.run,
 }

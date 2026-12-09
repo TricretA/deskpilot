@@ -13,20 +13,25 @@ from automation.script_execution import _kill_tree, _report
 from models.task import LaunchConfig, Task
 
 
+def open_document(path: Path, ctx: RunContext) -> None:
+    """Open a file/folder with its default application (e.g. a .xlsx in GridCraft)."""
+    if os.name == "nt":
+        os.startfile(str(path))  # noqa: S606 - user-configured document, opened by its default app
+    else:
+        opener = shutil.which("xdg-open") or shutil.which("open")
+        if not opener:
+            raise AutomationError("No default-application opener available on this system")
+        subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    ctx.say(f"Opened with default application: {path}")
+
+
 def run(task: Task, ctx: RunContext) -> None:
     cfg: LaunchConfig = task.typed_config()
     path = security.assert_safe_path(cfg.path, "path")
     if not path.exists():
         raise AutomationError(f"Not found: {path}")
     if cfg.mode == "document":
-        if os.name == "nt":
-            os.startfile(str(path))  # noqa: S606 - user-configured document, opened by its default app
-        else:
-            opener = shutil.which("xdg-open") or shutil.which("open")
-            if not opener:
-                raise AutomationError("No default-application opener available on this system")
-            subprocess.Popen([opener, str(path)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        ctx.say(f"Opened with default application: {path}")
+        open_document(path, ctx)
         return
     cwd = Path(cfg.cwd).expanduser() if cfg.cwd else path.parent
     if not cwd.is_dir():

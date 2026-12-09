@@ -7,7 +7,7 @@ from tests.test_automation import ctx
 
 
 def xtask(path, steps, **kw):
-    return Task(name="x", type="excel", config={"workbook": str(path), "backend": "openpyxl", "steps": steps, **kw})
+    return Task(name="x", type="excel", config={"workbook": str(path), "backend": "file", "steps": steps, **kw})
 
 
 def test_create_write_formula_format_save_and_reload(tmp_path):

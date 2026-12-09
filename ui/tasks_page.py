@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from app import security, system_monitor
 from app.execution_engine import ExecutionRefused
 from models.task import TYPE_LABELS, Task
+from ui import examples
 from ui.components.form import ConfigForm
 from ui.components.widgets import make_table, page_header, set_row
 
@@ -30,6 +31,16 @@ class TaskDialog(QDialog):
         self.task = task
         lay = QVBoxLayout(self)
         form = QFormLayout()
+        self.example = QComboBox()
+        self.example.setToolTip("Fill the form with a ready-made example you can edit")
+        self.examples = examples.build_examples()
+        self.example.addItem("— choose an example to start from —", None)
+        for t, lst in self.examples.items():
+            for e in lst:
+                self.example.addItem(f"{TYPE_LABELS[t]}: {e['title']}", (t, e))
+        if not task:
+            form.addRow("Example", self.example)
+            self.example.currentIndexChanged.connect(self._load_example)
         self.name = QLineEdit(task.name if task else "")
         self.desc = QLineEdit(task.description if task else "")
         self.type = QComboBox()
@@ -55,6 +66,22 @@ class TaskDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         bb.accepted.connect(self._save); bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def _load_example(self) -> None:
+        data = self.example.currentData()
+        if not data:
+            return
+        ttype, e = data
+        if e.get("ensure") == "scripts":
+            examples.create_sample_scripts()
+        self.type.setCurrentIndex(self.type.findData(ttype))
+        self.name.setText(e["name"]); self.desc.setText(e["description"])
+        self.timeout.setValue(e.get("timeout", 300))
+        self.form.set_values(e["config"])
+        if e.get("ensure") == "scripts":
+            QMessageBox.information(self, "Sample script created",
+                                    f"Sample scripts were created in:\n{examples.scripts_dir()}\n\n"
+                                    "Before this task can run, approve the script in Settings > Approved scripts.")
 
     def _build_form(self, cfg: dict) -> None:
         if self.form:

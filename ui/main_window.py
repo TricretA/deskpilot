@@ -56,10 +56,20 @@ class MainWindow(QMainWindow):
         right.addWidget(top); right.addWidget(self.stack, 1)
         rw = QWidget(); rw.setLayout(right); h.addWidget(rw, 1)
 
-        self.bridge.execution_event.connect(lambda *_: self._status())
+        self.bridge.execution_event.connect(self._on_event)
         self.bridge.settings_changed.connect(self._status)
         self._status()
         self._tray()
+
+    def _on_event(self, ev: str, payload: dict) -> None:
+        if ev == "notify":
+            if hasattr(self, "tray"):
+                self.tray.showMessage(payload["title"], payload["message"], QSystemTrayIcon.MessageIcon.Information, 10000)
+            else:
+                box = QMessageBox(QMessageBox.Icon.Information, payload["title"], payload["message"], parent=self)
+                box.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose); box.open()
+            self.notifications_shown = getattr(self, "notifications_shown", 0) + 1
+        self._status()
 
     # ---- theming / status
     def apply_theme(self, theme: str) -> None:

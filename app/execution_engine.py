@@ -133,6 +133,9 @@ class ExecutionEngine:
             settings=self.settings.get(),
             state_get=self.db.kv_get, state_set=self.db.kv_set,
             task_id=task.id, authorized=task.authorized,
+            notify=lambda title, msg: self._emit("notify", title=title, message=msg),
+            get_task_by_name=lambda n: next((t for t in self.db.list_tasks() if t.name == n), None),
+            handlers=self.handlers,
         )
         status, error = Status.SUCCESS, ""
         try:

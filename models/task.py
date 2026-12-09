@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-TaskType = Literal["file", "script", "browser", "process", "excel", "launch"]
+TaskType = Literal["file", "script", "browser", "process", "excel", "launch", "download", "textfile", "notify", "chain"]
 TYPE_LABELS = {
     "file": "File automation",
     "script": "Script",
@@ -16,11 +16,15 @@ TYPE_LABELS = {
     "process": "Process management",
     "excel": "Excel workbook",
     "launch": "Launch app / open file",
+    "download": "Download file (URL)",
+    "textfile": "Write / append text file",
+    "notify": "Desktop reminder",
+    "chain": "Task chain (run several tasks)",
 }
 
 
 class FileConfig(BaseModel):
-    operation: Literal["move", "copy", "rename", "organize", "duplicates", "backup", "monitor"]
+    operation: Literal["move", "copy", "rename", "organize", "duplicates", "backup", "monitor", "zip"]
     source: str
     destination: str = ""
     pattern: str = "*"
@@ -28,12 +32,13 @@ class FileConfig(BaseModel):
     rename_find: str = ""
     rename_replace: str = ""
     overwrite: bool = False
+    older_than_days: int = Field(0, ge=0, le=36500)   # 0 = any age
 
     @model_validator(mode="after")
     def _check(self) -> "FileConfig":
         if not self.source.strip():
             raise ValueError("source folder/file is required")
-        if self.operation in ("move", "copy", "backup") and not self.destination.strip():
+        if self.operation in ("move", "copy", "backup", "zip") and not self.destination.strip():
             raise ValueError(f"'{self.operation}' needs a destination folder")
         if self.operation == "rename" and not self.rename_find:
             raise ValueError("'rename' needs the text to find")
@@ -130,7 +135,7 @@ class ProcessConfig(BaseModel):
 
 class ExcelStep(BaseModel):
     action: Literal["set_cell", "set_range", "formula", "import_csv", "read_range", "add_sheet",
-                    "format", "autofit", "run_macro", "save_as", "export_pdf"]
+                    "format", "autofit", "run_macro", "save_as", "export_pdf", "append_row"]
     sheet: str = ""
     cell: str = ""                 # A1, or a range such as A1:C3 (read_range / format)
     value: str | int | float | bool | None = None
@@ -148,6 +153,8 @@ class ExcelStep(BaseModel):
             raise ValueError(f"'{a}' needs a cell/range (e.g. A1)")
         if a == "set_cell" and self.value is None:
             raise ValueError("'set_cell' needs a value")
+        if a == "append_row" and not self.values:
+            raise ValueError("'append_row' needs values (one row of cells)")
         if a == "set_range" and not self.values:
             raise ValueError("'set_range' needs values (rows of cells)")
         if a == "formula" and not str(self.value or "").startswith("="):
@@ -166,9 +173,10 @@ class ExcelStep(BaseModel):
 class ExcelConfig(BaseModel):
     workbook: str
     create_if_missing: bool = False
-    backend: Literal["auto", "excel", "openpyxl"] = "auto"   # auto: real Excel on Windows if installed
+    backend: Literal["file", "excel", "auto", "openpyxl"] = "file"  # file: edits .xlsx directly (GridCraft, LibreOffice, Excel files); excel: real Microsoft Excel via COM; auto: try Excel, fall back to file
     visible: bool = False                                     # show Excel's window while it works
     save_on_finish: bool = True
+    open_after: bool = False                                  # open the saved workbook in its default app
     steps: list[ExcelStep] = Field(default_factory=list)
 
     @field_validator("workbook")
@@ -198,7 +206,64 @@ class LaunchConfig(BaseModel):
         return self
 
 
+class DownloadConfig(BaseModel):
+    url: str
+    destination: str
+    filename: str = ""
+    overwrite: bool = False
+    max_mb: int = Field(500, ge=1, le=20000)
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v: str) -> str:
+        if urlparse(v).scheme not in ("http", "https") or not urlparse(v).hostname:
+            raise ValueError("url must start with http:// or https://")
+        return v
+
+
+class TextFileConfig(BaseModel):
+    path: str
+    text: str
+    mode: Literal["append", "overwrite"] = "append"   # supports {date} {time} {datetime}
+
+    @field_validator("path", "text")
+    @classmethod
+    def _nonempty(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("required")
+        return v
+
+
+class NotifyConfig(BaseModel):
+    title: str = "DeskPilot"
+    message: str
+
+    @field_validator("message")
+    @classmethod
+    def _m(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("message is required")
+        return v
+
+
+class ChainConfig(BaseModel):
+    tasks: list[str]                 # names of existing tasks, run in order
+    stop_on_failure: bool = True
+
+    @field_validator("tasks")
+    @classmethod
+    def _t(cls, v: list[str]) -> list[str]:
+        v = [x.strip() for x in v if x.strip()]
+        if not v:
+            raise ValueError("list at least one task name")
+        return v
+
+
 CONFIG_MODELS: dict[str, type[BaseModel]] = {
+    "download": DownloadConfig,
+    "textfile": TextFileConfig,
+    "notify": NotifyConfig,
+    "chain": ChainConfig,
     "excel": ExcelConfig,
     "launch": LaunchConfig,
     "file": FileConfig,

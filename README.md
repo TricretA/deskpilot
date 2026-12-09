@@ -11,17 +11,25 @@ activity-tracking software. There is intentionally no such feature.
 
 | Task type | Examples |
 |---|---|
-| **Excel workbook** | Open/create a workbook, import a CSV, write cells/ranges, formulas, bold/number formats, autofit, add sheets, **run macros**, **export PDF**, save/save-as. With Microsoft Excel installed it drives the real application through COM (visible window optional, formulas actually recalculate). Without Excel it edits `.xlsx/.xlsm` files directly. |
-| **File automation** | move, copy, rename, organize by type, duplicate report, timestamped backups, folder change monitor |
+| **Excel workbook** | Works with **GridCraft, LibreOffice and any `.xlsx` app** (default "file" engine: edits the workbook file directly, no Excel needed; "Open afterwards" opens it in your spreadsheet app). Open/create a workbook, append log rows, import a CSV, write cells/ranges, formulas, bold/number formats, autofit, add sheets, **run macros**, **export PDF**, save/save-as. With Microsoft Excel installed it drives the real application through COM (visible window optional, formulas actually recalculate). Without Excel it edits `.xlsx/.xlsm` files directly. |
+| **File automation** | move, copy, rename, organize by type, zip, duplicate report, timestamped backups, folder change monitor; "older than N days" filter |
 | **Script** | approved `.py` / `.ps1` with args, working directory, timeout, captured output |
 | **Browser** | Edge/Chromium via Playwright: open pages, click, fill forms, extract text, download files, limited to domains you list |
 | **Launch app / open file** | open a document in its default app, or start a program (optionally wait + capture output) |
+| **Download file** | fetch one URL into a folder (size-capped, never overwrites unless asked) |
+| **Write / append text file** | daily logs and notes with `{date}` `{time}` placeholders |
+| **Desktop reminder** | tray notification at a scheduled time |
+| **Task chain** | run several existing tasks in order as one workflow |
 | **Process management** | list processes and memory, end specific processes you name |
 
 Example "monthly report" job: Excel task = import `sales.csv` at A1 -> formula `=SUM(B2:B500)` -> format header bold -> export PDF,
 scheduled for the 1st of each month. All of this uses the applications' own APIs (COM, files, Playwright).
 DeskPilot deliberately does **not** synthesize keyboard/mouse input or imitate a person at the keyboard, and it never
 touches activity-tracking software: automation runs are not user activity and are not meant to look like it.
+
+**Examples built in:** Tasks > New task > *Example* drop-down fills the form with ready-to-run examples for every type
+(including sample CSV/scripts). Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
+**Try the scheduler:** Scheduler > select a task > *Test: run in 1 minute*.
 
 ## Run (development)
 

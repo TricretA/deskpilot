@@ -115,8 +115,10 @@ class SchedulerPage(QWidget):
         bar = QHBoxLayout()
         self.b_edit = QPushButton("Edit schedule…"); self.b_edit.setObjectName("primary")
         self.b_toggle = QPushButton("Enable/Disable"); self.b_clear = QPushButton("Remove schedule")
+        self.b_test = QPushButton("Test: run in 1 minute"); self.b_test.setToolTip("Schedules this task once, a minute from now, so you can watch the scheduler work")
+        self.b_test.clicked.connect(self.test_in_one_minute)
         self.b_edit.clicked.connect(self.edit); self.b_toggle.clicked.connect(self.toggle); self.b_clear.clicked.connect(self.clear)
-        for b in (self.b_edit, self.b_toggle, self.b_clear): bar.addWidget(b)
+        for b in (self.b_edit, self.b_toggle, self.b_clear, self.b_test): bar.addWidget(b)
         bar.addStretch(1); lay.addLayout(bar)
         self.table = make_table(["Task", "Schedule", "Next run", "Schedule state"])
         self.table.itemSelectionChanged.connect(self._sel)
@@ -134,7 +136,7 @@ class SchedulerPage(QWidget):
     def _sel(self) -> None:
         tid = self._tid()
         has = tid is not None and self.core.db.get_schedule(tid) is not None
-        self.b_edit.setEnabled(tid is not None); self.b_toggle.setEnabled(has); self.b_clear.setEnabled(has)
+        self.b_edit.setEnabled(tid is not None); self.b_test.setEnabled(tid is not None); self.b_toggle.setEnabled(has); self.b_clear.setEnabled(has)
 
     def refresh(self) -> None:
         keep = self._tid()
@@ -171,3 +173,14 @@ class SchedulerPage(QWidget):
     def clear(self) -> None:
         tid = self._tid()
         if tid: self.core.tasks.clear_schedule(tid)
+
+    def test_in_one_minute(self) -> None:
+        tid = self._tid()
+        if tid is None: return
+        when = (datetime.now() + timedelta(minutes=1)).replace(microsecond=0)
+        if self.core.db.get_schedule(tid) and QMessageBox.question(
+                self, "Replace schedule", "This replaces the task's current schedule with a one-time run in 1 minute. Continue?") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        self.core.tasks.set_schedule(tid, ScheduleSpec(kind="once", run_at=when))
+        QMessageBox.information(self, "Scheduled", f"The task will run at {when:%H:%M:%S}.\nWatch Dashboard / Execution History (trigger: schedule).")

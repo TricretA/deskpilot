@@ -6,6 +6,8 @@ import hashlib
 import json
 import os
 import shutil
+import time
+import zipfile
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
@@ -24,14 +26,15 @@ CATEGORIES = {
 }
 
 
-def _files(src: Path, pattern: str, recursive: bool, ctx: RunContext):
+def _files(src: Path, pattern: str, recursive: bool, ctx: RunContext, older_days: int = 0):
     if src.is_file():
         yield src
         return
+    cutoff = time.time() - older_days * 86400 if older_days else None
     it = src.rglob("*") if recursive else src.iterdir()
     for p in it:
         ctx.check()
-        if p.is_file() and fnmatch.fnmatch(p.name, pattern):
+        if p.is_file() and fnmatch.fnmatch(p.name, pattern) and (cutoff is None or p.stat().st_mtime < cutoff):
             yield p
 
 
@@ -57,7 +60,7 @@ def _move_or_copy(cfg: FileConfig, src: Path, ctx: RunContext, move: bool) -> No
     if src.is_dir() and dest.resolve().is_relative_to(src.resolve()) and cfg.recursive:
         raise AutomationError("Destination is inside the source folder")
     n = skipped = 0
-    for f in list(_files(src, cfg.pattern, cfg.recursive, ctx)):
+    for f in list(_files(src, cfg.pattern, cfg.recursive, ctx, cfg.older_than_days)):
         if cfg.recursive and src.is_dir() and f.resolve().is_relative_to(dest.resolve()):
             continue
         t = _target(dest, src, f, cfg.recursive)
@@ -79,7 +82,7 @@ def _rename(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
     if not src.is_dir():
         raise AutomationError("Rename needs a source folder")
     n = 0
-    for f in list(_files(src, cfg.pattern, cfg.recursive, ctx)):
+    for f in list(_files(src, cfg.pattern, cfg.recursive, ctx, cfg.older_than_days)):
         new = f.name.replace(cfg.rename_find, cfg.rename_replace)
         if new == f.name or not new:
             continue
@@ -98,7 +101,7 @@ def _organize(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
         raise AutomationError("Organize needs a source folder")
     root = security.assert_safe_path(cfg.destination, "destination") if cfg.destination else src
     n = 0
-    for f in list(_files(src, cfg.pattern, False, ctx)):
+    for f in list(_files(src, cfg.pattern, False, ctx, cfg.older_than_days)):
         cat = next((c for c, ex in CATEGORIES.items() if f.suffix.lower() in ex), "Other")
         t = _unique(root / cat / f.name)
         t.parent.mkdir(parents=True, exist_ok=True)
@@ -110,7 +113,7 @@ def _organize(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
 
 def _duplicates(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
     by_size: dict[int, list[Path]] = defaultdict(list)
-    for f in _files(src, cfg.pattern, cfg.recursive, ctx):
+    for f in _files(src, cfg.pattern, cfg.recursive, ctx, cfg.older_than_days):
         by_size[f.stat().st_size].append(f)
     groups = 0
     wasted = 0
@@ -140,7 +143,7 @@ def _backup(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
         raise AutomationError("Backup destination is inside the source folder")
     dest = dest_root / f"{src.name}_{datetime.now():%Y%m%d_%H%M%S}"
     n = 0
-    for f in _files(src, cfg.pattern, True, ctx):
+    for f in _files(src, cfg.pattern, True, ctx, cfg.older_than_days):
         t = dest / (f.relative_to(src) if src.is_dir() else f.name)
         t.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(f, t)
@@ -148,9 +151,23 @@ def _backup(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
     ctx.say(f"Backup complete: {n} file(s) -> {dest}")
 
 
+def _zip(cfg: FileConfig, src: Path, ctx: RunContext) -> None:
+    dest_dir = security.assert_safe_path(cfg.destination, "destination")
+    if src.is_dir() and dest_dir.resolve().is_relative_to(src.resolve()):
+        raise AutomationError("Zip destination is inside the source folder")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    out = dest_dir / f"{src.name}_{datetime.now():%Y%m%d_%H%M%S}.zip"
+    n = 0
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in _files(src, cfg.pattern, True, ctx, cfg.older_than_days):
+            z.write(f, f.relative_to(src) if src.is_dir() else f.name)
+            n += 1
+    ctx.say(f"Zipped {n} file(s) -> {out} ({out.stat().st_size / 1048576:.2f} MB)")
+
+
 def _monitor(cfg: FileConfig, src: Path, ctx: RunContext, key: str) -> None:
     snap: dict[str, list] = {}
-    for f in _files(src, cfg.pattern, cfg.recursive, ctx):
+    for f in _files(src, cfg.pattern, cfg.recursive, ctx, cfg.older_than_days):
         st = f.stat()
         snap[str(f.relative_to(src)) if src.is_dir() else f.name] = [st.st_size, int(st.st_mtime)]
         if len(snap) > 50000:
@@ -188,5 +205,7 @@ def run(task: Task, ctx: RunContext) -> None:
         _duplicates(cfg, src, ctx)
     elif op == "backup":
         _backup(cfg, src, ctx)
+    elif op == "zip":
+        _zip(cfg, src, ctx)
     elif op == "monitor":
         _monitor(cfg, src, ctx, f"monitor:{ctx.task_id}")

@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 from app import security
-from automation.base import AutomationError, RunContext
+from automation.base import AutomationError, RunContext, expand_vars
 from models.task import ExcelConfig, ExcelStep, Task
 
 
@@ -77,6 +77,8 @@ class OpenpyxlEngine:
         if not isinstance(rows, tuple):
             return [[rows.value]]
         return [[c.value for c in r] if isinstance(r, tuple) else [r.value] for r in rows]
+
+    def append_row(self, sheet, values): self._ws(sheet).append(list(values))
 
     def add_sheet(self, name): self.wb.create_sheet(name)
 
@@ -156,6 +158,13 @@ class ExcelCom:
             return [[v]]
         return [list(r) for r in v]
 
+    def append_row(self, sheet, values):
+        ws = self._ws(sheet)
+        last = ws.Cells(ws.Rows.Count, 1).End(-4162).Row   # xlUp
+        if last == 1 and ws.Cells(1, 1).Value is None:
+            last = 0
+        ws.Range(ws.Cells(last + 1, 1), ws.Cells(last + 1, len(values))).Value = tuple(values)
+
     def add_sheet(self, name):
         ws = self.wb.Worksheets.Add(After=self.wb.Worksheets(self.wb.Worksheets.Count))
         ws.Name = name
@@ -216,11 +225,16 @@ def excel_available() -> bool:
 
 def open_engine(cfg: ExcelConfig, path: Path, engines: dict | None = None):
     engines = engines or {"excel": ExcelCom, "openpyxl": OpenpyxlEngine}
-    choice = cfg.backend
+    choice = "openpyxl" if cfg.backend in ("file", "openpyxl") else cfg.backend
     if choice == "auto":
-        choice = "excel" if excel_available() else "openpyxl"
+        if excel_available():
+            try:
+                return engines["excel"](path, cfg.create_if_missing, cfg.visible)
+            except Exception:  # unlicensed / broken Excel install: fall back to editing the file directly
+                pass
+        choice = "openpyxl"
     if choice == "excel" and not excel_available():
-        raise AutomationError("Microsoft Excel (and pywin32) not found on this computer; use engine 'openpyxl' or 'auto'")
+        raise AutomationError("Microsoft Excel (and pywin32) not found on this computer; use engine 'file'")
     return engines[choice](path, cfg.create_if_missing, cfg.visible)
 
 
@@ -230,9 +244,14 @@ def run_steps(eng, cfg: ExcelConfig, ctx: RunContext) -> None:
         a = s.action
         where = f"{s.sheet + '!' if s.sheet else ''}{s.cell}"
         if a == "set_cell":
-            eng.set_cell(s.sheet, s.cell, s.value); ctx.say(f"{i}. set {where} = {s.value!r}")
+            v = expand_vars(s.value) if isinstance(s.value, str) and not s.value.startswith("=") else s.value
+            eng.set_cell(s.sheet, s.cell, v); ctx.say(f"{i}. set {where} = {v!r}")
         elif a == "set_range":
-            eng.set_range(s.sheet, s.cell, s.values); ctx.say(f"{i}. wrote {len(s.values)} row(s) at {where}")
+            vals = [[expand_vars(c) if isinstance(c, str) else c for c in r] for r in s.values]
+            eng.set_range(s.sheet, s.cell, vals); ctx.say(f"{i}. wrote {len(vals)} row(s) at {where}")
+        elif a == "append_row":
+            row = [expand_vars(c) if isinstance(c, str) else c for c in s.values[0]]
+            eng.append_row(s.sheet, row); ctx.say(f"{i}. appended row: {row}")
         elif a == "formula":
             eng.formula(s.sheet, s.cell, s.value); ctx.say(f"{i}. formula {where} {s.value}")
         elif a == "import_csv":
@@ -267,3 +286,6 @@ def run(task: Task, ctx: RunContext, engines: dict | None = None) -> None:
             eng.save(); ctx.say("Saved workbook.")
     finally:
         eng.close()
+    if cfg.open_after:
+        from automation.launch import open_document
+        open_document(eng.path, ctx)

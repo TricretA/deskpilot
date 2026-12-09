@@ -46,6 +46,10 @@ def is_destructive(task: Task) -> bool:
         return c.get("operation") in ("move", "rename", "organize") or bool(c.get("overwrite"))
     if task.type == "process":
         return c.get("action") == "terminate"
+    if task.type == "textfile":
+        return task.config.get("mode") == "overwrite"
+    if task.type == "chain":
+        return True  # may run destructive member tasks
     if task.type in ("excel", "launch"):
         return True  # excel saves over workbooks / runs macros; launch starts programs
     if task.type == "browser":

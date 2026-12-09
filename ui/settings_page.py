@@ -7,6 +7,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, Q
 from pydantic import ValidationError
 
 from app import security, startup
+from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit
+from ui import examples
 from ui.components.widgets import page_header
 
 
@@ -46,7 +48,10 @@ class SettingsPage(QWidget):
         v = QVBoxLayout(g3); self.scripts = QListWidget(); v.addWidget(self.scripts)
         row = QHBoxLayout(); a = QPushButton("Approve script…"); r = QPushButton("Remove selected")
         a.clicked.connect(self.add_script); r.clicked.connect(self.remove_script)
-        row.addWidget(a); row.addWidget(r); row.addStretch(1); v.addLayout(row)
+        row.addWidget(a); row.addWidget(r)
+        b_sample = QPushButton("Create sample scripts"); b_sample.clicked.connect(self.sample_scripts)
+        b_guide = QPushButton("Guide for AI-written scripts…"); b_guide.clicked.connect(self.script_guide)
+        row.addWidget(b_sample); row.addWidget(b_guide); row.addStretch(1); v.addLayout(row)
         lay.addWidget(g3, 1)
         bridge.execution_event.connect(lambda ev, _p: self._pause_label() if ev == "pause_changed" else None)
         self._pause_label(); self._scripts()
@@ -121,3 +126,14 @@ class SettingsPage(QWidget):
         cur = self.core.settings.get().approved_scripts
         del cur[r]
         self.core.settings.update(approved_scripts=[x.model_dump() for x in cur]); self._scripts()
+
+    def sample_scripts(self) -> None:
+        paths = examples.create_sample_scripts()
+        QMessageBox.information(self, "Sample scripts", "Created (or already present):\n\n" + "\n".join(map(str, paths)) +
+                                "\n\nRead them, then use 'Approve script...' to allow them.")
+
+    def script_guide(self) -> None:
+        d = QDialog(self); d.setWindowTitle("Script guide"); d.resize(680, 560)
+        lay = QVBoxLayout(d); box = QPlainTextEdit(); box.setReadOnly(True); box.setPlainText(examples.SCRIPT_GUIDE); lay.addWidget(box)
+        row = QHBoxLayout(); c = QPushButton("Copy guide / AI prompt"); c.clicked.connect(lambda: QApplication.clipboard().setText(examples.SCRIPT_GUIDE))
+        row.addWidget(c); row.addStretch(1); lay.addLayout(row); d.exec()

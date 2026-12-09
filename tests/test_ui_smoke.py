@@ -24,6 +24,16 @@ def qapp():
     return QApplication.instance() or QApplication([])
 
 
+@pytest.fixture(autouse=True)
+def no_surprise_popups(monkeypatch):
+    """A modal box in an offscreen test would hang forever; make any unexpected one a test failure."""
+    from PySide6.QtWidgets import QMessageBox
+    def boom(*a, **k):
+        raise AssertionError(f"unexpected popup: {a[1:3]}")
+    for n in ("warning", "information", "question", "critical"):
+        monkeypatch.setattr(QMessageBox, n, staticmethod(boom))
+
+
 @pytest.fixture
 def win(qapp, tmp_path):
     core = DeskPilotCore(tmp_path, console_log=False)
@@ -180,7 +190,7 @@ def test_excel_task_through_dialog_and_run(win, qapp, tmp_path):
     w = d.form.widgets
     w["workbook"].setText(str(tmp_path / "r.xlsx"))
     w["create_if_missing"].setChecked(True)
-    w["backend"].setCurrentText("openpyxl")
+    w["backend"].setCurrentText("file")
     w["steps"].setPlainText('[{"action":"set_cell","cell":"A1","value":"hi"}]')
     d._save()
     t = win.core.tasks.create(d.result_task)
@@ -189,3 +199,56 @@ def test_excel_task_through_dialog_and_run(win, qapp, tmp_path):
     assert pump(qapp, lambda: hp.table.rowCount() == 1 and hp.table.item(0, 4).text() == "success")
     import openpyxl
     assert openpyxl.load_workbook(tmp_path / "r.xlsx").active["A1"].value == "hi"
+
+
+def test_every_example_validates_and_loads_into_the_editor(win, qapp):
+    from ui import examples
+    all_ex = examples.build_examples()
+    assert set(all_ex) == {"file", "script", "excel", "browser", "process", "launch", "download", "textfile", "notify", "chain"}
+    n = 0
+    for ttype, lst in all_ex.items():
+        for e in lst:
+            Task(name=e["name"], type=ttype, config=e["config"])        # must validate as written
+            n += 1
+    assert n >= 18
+    d = TaskDialog(win)
+    idx = next(i for i in range(d.example.count()) if d.example.itemText(i).endswith("Sales report from a CSV (works with GridCraft)"))
+    d.example.setCurrentIndex(idx)
+    d._save()
+    t = d.result_task
+    assert t.type == "excel" and t.config["backend"] == "file" and t.config["steps"][0]["action"] == "import_csv"
+
+
+def test_sales_example_really_runs_and_produces_a_workbook(win, qapp, tmp_path):
+    import openpyxl
+    from ui import examples
+    e = examples.build_examples()["excel"][0]
+    cfg = {**e["config"], "workbook": str(tmp_path / "s.xlsx")}
+    t = win.core.tasks.create(Task(name="s", type="excel", config=cfg))
+    win.core.engine.submit(t.id, "manual", confirmed=True)
+    hp = dict(win.pages)["Execution History"]
+    assert pump(qapp, lambda: hp.table.rowCount() == 1 and hp.table.item(0, 4).text() == "success")
+    ws = openpyxl.load_workbook(tmp_path / "s.xlsx").active
+    assert ws["A2"].value == "Pens" and ws["D6"].value == "=SUM(D2:D4)" and ws["A1"].font.bold
+
+
+def test_notify_task_reaches_the_ui(win, qapp):
+    win._tray(force=True)
+    shown = []
+    win.tray.showMessage = lambda *a, **k: shown.append(a[:2])
+    t = win.core.tasks.create(Task(name="r", type="notify", config={"title": "T", "message": "hello"}))
+    win.core.engine.submit(t.id)
+    assert pump(qapp, lambda: bool(shown)) and shown[0] == ("T", "hello")
+
+
+def test_scheduler_test_button_creates_one_time_schedule_that_fires(win, qapp):
+    sp = dict(win.pages)["Scheduler"]
+    t = win.core.tasks.create(Task(name="L", type="notify", config={"message": "x"}))
+    pump(qapp, lambda: sp.table.rowCount() == 1)
+    sp.table.selectRow(0)
+    from unittest import mock
+    with mock.patch("ui.scheduler_page.QMessageBox.information"):
+        sp.test_in_one_minute()
+    spec = win.core.db.get_schedule(t.id)
+    assert spec.kind == "once" and 50 <= (spec.run_at - __import__("datetime").datetime.now()).total_seconds() <= 61
+    assert win.core.scheduler.next_run(t.id) is not None
