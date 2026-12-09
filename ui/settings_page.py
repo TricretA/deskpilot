@@ -2,12 +2,12 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QFileDialog, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QListWidget, QMessageBox, QPushButton, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QMessageBox, QPlainTextEdit,
+                               QPushButton, QSpinBox, QVBoxLayout, QWidget)
 from pydantic import ValidationError
 
 from app import security, startup
-from PySide6.QtWidgets import QApplication, QDialog, QPlainTextEdit
 from ui import examples
 from ui.components.widgets import page_header
 
@@ -52,7 +52,19 @@ class SettingsPage(QWidget):
         b_sample = QPushButton("Create sample scripts"); b_sample.clicked.connect(self.sample_scripts)
         b_guide = QPushButton("Guide for AI-written scripts…"); b_guide.clicked.connect(self.script_guide)
         row.addWidget(b_sample); row.addWidget(b_guide); row.addStretch(1); v.addLayout(row)
-        lay.addWidget(g3, 1)
+        lay.addWidget(g3)
+
+        g4 = QGroupBox("Danger zone")
+        dl = QVBoxLayout(g4)
+        dl.addWidget(QLabel("Deletes every task, schedule and execution history, clears the logs, removes "
+                            "generated example files, and restores all settings to their defaults. "
+                            "Scripts you approved yourself are kept on disk, just unapproved. This cannot be undone."))
+        b_reset = QPushButton("Reset DeskPilot (delete everything and start fresh)")
+        b_reset.setObjectName("danger"); b_reset.clicked.connect(self.reset_everything)
+        dl.addWidget(b_reset)
+        lay.addWidget(g4)
+        lay.addStretch(1)
+
         bridge.execution_event.connect(lambda ev, _p: self._pause_label() if ev == "pause_changed" else None)
         self._pause_label(); self._scripts()
 
@@ -137,3 +149,20 @@ class SettingsPage(QWidget):
         lay = QVBoxLayout(d); box = QPlainTextEdit(); box.setReadOnly(True); box.setPlainText(examples.SCRIPT_GUIDE); lay.addWidget(box)
         row = QHBoxLayout(); c = QPushButton("Copy guide / AI prompt"); c.clicked.connect(lambda: QApplication.clipboard().setText(examples.SCRIPT_GUIDE))
         row.addWidget(c); row.addStretch(1); lay.addLayout(row); d.exec()
+
+    def reset_everything(self) -> None:
+        if QMessageBox.warning(self, "Reset DeskPilot",
+                               "This permanently deletes every task, schedule and execution history, clears the "
+                               "logs, and restores default settings. This cannot be undone.\n\nContinue?",
+                               QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                               QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return
+        text, ok = QInputDialog.getText(self, "Confirm reset", "Type RESET to confirm:", QLineEdit.EchoMode.Normal, "")
+        if not ok or text.strip() != "RESET":
+            return
+        result = self.core.reset_all()
+        self.load(); self._scripts()
+        self.bridge.tasks_changed.emit(); self.bridge.settings_changed.emit()
+        QMessageBox.information(self, "Reset complete",
+                                f"Done. {result['cancelled']} running task(s) were cancelled, "
+                                f"{result['logs_removed']} log file(s) removed. DeskPilot is back to its defaults.")

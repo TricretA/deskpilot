@@ -183,3 +183,11 @@ class Database:
                 self._conn.backup(out)
         finally:
             out.close()
+
+    def wipe(self) -> None:
+        """Delete every task, schedule, execution and saved state, then shrink the file on disk."""
+        with self._lock:
+            for t in ("executions", "schedules", "tasks", "kv"):
+                self._conn.execute(f"DELETE FROM {t}")
+            self._conn.execute("DELETE FROM sqlite_sequence")
+            self._conn.execute("VACUUM")

@@ -56,3 +56,16 @@ def test_prune(tmp_path):
     db.finish_execution(e, Status.SUCCESS)
     db._x("UPDATE executions SET started_at=1")
     assert db.prune_executions(30) == 1
+
+
+def test_wipe_removes_everything_and_resets_ids(tmp_path):
+    db = Database(tmp_path / "x.db")
+    t = db.create_task(make_task("a"))
+    db.set_schedule(t.id, ScheduleSpec(kind="daily", time="08:30"))
+    db.start_execution(t.id, "a", "manual")
+    db.kv_set("k", "v")
+    db.wipe()
+    assert db.list_tasks() == [] and db.list_schedules() == {} and db.list_executions() == []
+    assert db.kv_get("k") is None
+    t2 = db.create_task(make_task("b"))
+    assert t2.id == 1          # autoincrement counter was reset too

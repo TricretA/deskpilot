@@ -50,6 +50,16 @@ class SettingsStore:
         with self._lock:
             return self._settings.model_copy(deep=True)
 
+    def reset(self) -> AppSettings:
+        """Back to factory defaults (also forgets approved scripts)."""
+        with self._lock:
+            new = AppSettings()
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(new.model_dump_json(indent=2), "utf-8")
+            os.replace(tmp, self.path)
+            self._settings = new
+            return new.model_copy(deep=True)
+
     def update(self, **changes) -> AppSettings:
         """Validate and persist. Raises pydantic.ValidationError on bad values."""
         with self._lock:

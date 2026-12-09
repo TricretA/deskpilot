@@ -98,11 +98,32 @@ def live_sheet_files() -> tuple[Path, Path]:
     return xlsx, csvp
 
 
+def live_big_files() -> tuple[Path, Path]:
+    """(blank workbook, 60-row sales CSV with Revenue formulas) for the long on-screen analytics demo."""
+    from automation.excel_automation import demo_sales
+    d = _ex_dir()
+    csvp, xlsx = d / "live_sales_60.csv", d / "live_blank_big.xlsx"
+    if not csvp.exists():
+        import csv
+        rows = demo_sales(60, seed=21)
+        with open(csvp, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(rows[0] + ["Revenue"])
+            for r, row in enumerate(rows[1:], start=2):
+                w.writerow(row + [f"=D{r}*E{r}"])
+    if not xlsx.exists():
+        import openpyxl
+        openpyxl.Workbook().save(xlsx)
+    return xlsx, csvp
+
+
 def ensure_files(kind: str) -> None:
     if kind == "scripts":
         create_sample_scripts()
     elif kind == "live_sheet":
         live_sheet_files()
+    elif kind == "live_big":
+        live_big_files()
 
 
 def _ex_dir() -> Path:
@@ -148,7 +169,7 @@ def build_examples() -> dict[str, list[dict]]:
               {"path": str(scripts_dir() / "sample_count_files.ps1"), "args": f'-Folder "{dl}"'}, ensure="scripts"),
         ],
         "excel": [
-            E("Sales report from a CSV (works with GridCraft)", "Sales report", "Imports a CSV, adds totals, formats, saves .xlsx",
+            E("[Background, instant] Sales report from a CSV (works with GridCraft)", "Sales report", "NOT on screen: writes the file directly, nothing moves. Imports a CSV, adds totals, formats, saves .xlsx",
               {"workbook": str(ex / "sales_report.xlsx"), "create_if_missing": True, "backend": "file", "save_on_finish": True, "open_after": False,
                "steps": [{"action": "import_csv", "cell": "A1", "path": str(_sample_csv())},
                          {"action": "set_cell", "cell": "D1", "value": "total"},
@@ -160,8 +181,8 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "format", "cell": "A1:D1", "bold": True},
                          {"action": "format", "cell": "D2:D6", "number_format": "0.00"},
                          {"action": "autofit"}]}),
-            E("COMPLEX: sales analytics workbook (data, formulas, charts, formatting)", "Sales analytics workbook",
-              "120 generated sales rows, revenue formulas, styled header, frozen panes, conditional highlighting, regional + product summary sheets with a bar chart and a pie chart",
+            E("[Background, instant] COMPLEX sales analytics workbook (data, formulas, charts, formatting)", "Sales analytics workbook (background)",
+              "NOT on screen: writes the file directly, nothing moves. For on-screen work use the [On screen] examples. 120 generated sales rows, revenue formulas, styled header, frozen panes, conditional highlighting, regional + product summary sheets with a bar chart and a pie chart",
               {"workbook": str(ex / "sales_analytics.xlsx"), "create_if_missing": True, "backend": "file", "open_after": False,
                "steps": [{"action": "rename_sheet", "value": "Data"},
                          {"action": "generate_data", "cell": "A1", "kind": "sales", "count": 120, "seed": 7},
@@ -192,25 +213,25 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "chart", "sheet": "Summary", "kind": "bar", "data_range": "B1:B5", "cats_range": "A2:A5", "cell": "E2", "title": "Revenue by region"},
                          {"action": "chart", "sheet": "Summary", "kind": "pie", "data_range": "B9:B15", "cats_range": "A10:A15", "cell": "E22", "title": "Units by product"},
                          {"action": "autofit", "sheet": "Summary"}]}),
-            E("Add a row to a daily log workbook", "Daily log row", "Appends date + note on every run ({date} is filled in)",
+            E("[Background, instant] Add a row to a daily log workbook", "Daily log row", "Appends date + note on every run ({date} is filled in)",
               {"workbook": str(ex / "daily_log.xlsx"), "create_if_missing": True, "backend": "file",
                "steps": [{"action": "append_row", "values": [["{date} {time}", "Automated check ran", 1]]}]}),
-            E("Open a workbook in your spreadsheet app", "Open sales report", "Saves nothing, just opens the file in its default app (GridCraft)",
+            E("[Background] Open a workbook in your spreadsheet app", "Open sales report", "Saves nothing, just opens the file in its default app (GridCraft)",
               {"workbook": str(ex / "sales_report.xlsx"), "backend": "file", "save_on_finish": False, "open_after": True, "steps": []}),
         ],
         "screen": [
-            E("Mouse glide test (watch the pointer draw a square)", "Mouse glide test",
+            E("[On screen] Mouse glide test (watch the pointer draw a square)", "Mouse glide test",
               "Quickest way to see it work: the pointer glides around a square. Fail-safe: top-left corner stops it",
               {"countdown_seconds": 3, "step_delay": 0.4, "move_duration": 1.0,
                "steps": [{"action": "move", "x": 250, "y": 250}, {"action": "move", "x": 750, "y": 250},
                          {"action": "move", "x": 750, "y": 550}, {"action": "move", "x": 250, "y": 550},
                          {"action": "move", "x": 250, "y": 250}]}),
-            E("Calculator demo (Windows): type a calculation", "Calculator demo", "Opens Calculator and types 1234*56= slowly",
+            E("[On screen] Calculator demo (Windows): type a calculation", "Calculator demo", "Opens Calculator and types 1234*56= slowly",
               {"countdown_seconds": 3, "step_delay": 1.0, "type_interval": 0.3,
                "steps": [{"action": "launch", "path": r"C:\Windows\System32\calc.exe"}, {"action": "wait", "seconds": 4},
                          {"action": "type", "text": "1234*56="}, {"action": "wait", "seconds": 3},
                          {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "calculator_{date}.png")}]}),
-            E("Notepad demo (Windows): type a letter slowly (~2 min)", "Notepad letter demo", "Opens Notepad and types a few paragraphs like a person would",
+            E("[On screen] Notepad demo (Windows): type a letter slowly (~2 min)", "Notepad letter demo", "Opens Notepad and types a few paragraphs like a person would",
               {"countdown_seconds": 4, "step_delay": 1.2, "type_interval": 0.12,
                "steps": [{"action": "launch", "path": r"C:\Windows\System32\notepad.exe"}, {"action": "wait", "seconds": 4},
                          {"action": "type", "text": "Weekly status - {date}\n\n"},
@@ -218,7 +239,7 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "type", "text": "- Backed up my documents\n- Built the sales analytics workbook\n- Cleaned my Downloads folder\n\n"},
                          {"action": "type", "text": "Next week I will automate the monthly report.\n\nThanks!\n"},
                          {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2}]}, timeout=900),
-            E("LIVE: build a sales sheet in your spreadsheet app (GridCraft/Excel), ~6 minutes", "Live sales sheet",
+            E("[On screen] LIVE: build a sales sheet in your spreadsheet app (GridCraft/Excel), ~6 minutes", "Live sales sheet",
               "Opens a blank workbook in your default spreadsheet app, then types 40 rows x 6 columns (with formulas), bolds the header, adds a total. Works with any app that behaves like Excel (Tab = next cell, Enter = next row)",
               {"countdown_seconds": 5, "step_delay": 1.0, "type_interval": 0.1, "cell_delay": 0.4,
                "steps": [{"action": "launch", "path": str(ex / "live_blank.xlsx")}, {"action": "wait", "seconds": 10},
@@ -230,6 +251,29 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "hotkey", "keys": "ctrl+b"}, {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2},
                          {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "live_sheet_{date}.png")}]},
               ensure="live_sheet", timeout=3600),
+            E("[On screen] LIVE COMPLEX: sales analytics typed into your spreadsheet app, ~9 minutes", "Live sales analytics",
+              "Opens a blank workbook in your default spreadsheet app and builds it on screen: 60 data rows with revenue formulas, a TOTAL row, a regional summary block (SUMIF / AVERAGEIF), bold headers. Charts and fills need your app's own menus: add click_image steps with screenshots of its buttons. Shortcuts assume Excel-like behaviour",
+              {"countdown_seconds": 5, "step_delay": 1.0, "type_interval": 0.1, "cell_delay": 0.4, "move_duration": 1.2,
+               "steps": [{"action": "launch", "path": str(ex / "live_blank_big.xlsx")}, {"action": "wait", "seconds": 10},
+                         {"action": "note", "text": "Spreadsheet should be open with cell A1 selected"},
+                         {"action": "type_table", "path": str(ex / "live_sales_60.csv")},
+                         {"action": "type", "text": "TOTAL"}, {"action": "press", "keys": "tab", "times": 5},
+                         {"action": "type", "text": "=SUM(F2:F61)"}, {"action": "press", "keys": "enter"},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "press", "keys": "right", "times": 7},
+                         {"action": "type_table", "rows": [
+                             ["Region", "Revenue", "Avg order"],
+                             ["North", "=SUMIF($B$2:$B$61,H2,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H2,$F$2:$F$61)"],
+                             ["South", "=SUMIF($B$2:$B$61,H3,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H3,$F$2:$F$61)"],
+                             ["East", "=SUMIF($B$2:$B$61,H4,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H4,$F$2:$F$61)"],
+                             ["West", "=SUMIF($B$2:$B$61,H5,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H5,$F$2:$F$61)"],
+                             ["ALL", "=SUM(I2:I5)", "=AVERAGE(F2:F61)"]]},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "hotkey", "keys": "shift+right", "times": 5},
+                         {"action": "hotkey", "keys": "ctrl+b"},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "press", "keys": "right", "times": 7},
+                         {"action": "hotkey", "keys": "shift+right", "times": 2}, {"action": "hotkey", "keys": "ctrl+b"},
+                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2},
+                         {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "live_analytics_{date}.png")}]},
+              ensure="live_big", timeout=3600),
         ],
         "browser": [
             E("Read a page headline", "Read headline", "Opens a page and reports the main heading",

@@ -20,6 +20,15 @@ def test_settings_defaults_persist_and_validate(tmp_path):
     assert s.get().theme == "light"  # failed update changed nothing
 
 
+def test_reset_restores_defaults_and_persists(tmp_path):
+    p = tmp_path / "s.json"
+    s = SettingsStore(p)
+    s.update(theme="light", paused=True, log_retention_days=99)
+    s.reset()
+    assert s.get().theme == "dark" and s.get().paused is False and s.get().log_retention_days == 14
+    assert SettingsStore(p).get().theme == "dark"   # reload from disk confirms it was written
+
+
 def test_corrupt_settings_fall_back_and_are_preserved(tmp_path):
     p = tmp_path / "s.json"
     p.write_text("{not json")

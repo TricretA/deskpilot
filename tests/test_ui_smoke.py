@@ -210,7 +210,7 @@ def test_every_example_validates_and_loads_into_the_editor(win, qapp):
         for e in lst:
             Task(name=e["name"], type=ttype, config=e["config"])        # must validate as written
             n += 1
-    assert n >= 24
+    assert n >= 25
     d = TaskDialog(win)
     idx = next(i for i in range(d.example.count()) if d.example.itemText(i).endswith("Sales report from a CSV (works with GridCraft)"))
     d.example.setCurrentIndex(idx)
@@ -272,3 +272,44 @@ def test_every_screen_example_builds_its_support_files(win):
     from ui import examples
     xlsx, csvp = examples.live_sheet_files()
     assert xlsx.exists() and len(csvp.read_text().splitlines()) == 41 and "=D2*E2" in csvp.read_text()
+
+
+def test_example_titles_say_whether_the_screen_is_operated():
+    from ui import examples
+    from models.task import Task
+    for e in examples.build_examples()["excel"]:
+        assert e["title"].startswith("[Background") or e["title"].startswith("[On screen]"), e["title"]
+    assert all(e["title"].startswith("[On screen]") for e in examples.build_examples()["screen"])
+    big = next(e for e in examples.build_examples()["screen"] if "LIVE COMPLEX" in e["title"])
+    cfg = Task(name="x", type="screen", config=big["config"]).typed_config()
+    est = (61 * 6 + 18) * (cfg.cell_delay + 0.7) + len(cfg.steps) * cfg.step_delay
+    assert est > 300, est   # runs for many minutes at a fixed, watchable pace
+
+
+def test_settings_reset_button_wipes_everything_with_confirmation(win, qapp, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog, QMessageBox
+    sp = dict(win.pages)["Settings"]
+    t = win.core.tasks.create(Task(name="to-be-wiped", type="process", config={"action": "list"}))
+    win.core.tasks.set_schedule(t.id, __import__("models.schedule", fromlist=["ScheduleSpec"]).ScheduleSpec(kind="daily", time="09:00"))
+    win.core.settings.update(theme="light")
+    tp = dict(win.pages)["Tasks"]
+    pump(qapp, lambda: tp.table.rowCount() == 1)
+
+    # declining the first confirmation changes nothing
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Cancel))
+    sp.reset_everything()
+    assert win.core.tasks.list()
+
+    # confirming but typing the wrong word also changes nothing
+    monkeypatch.setattr(QMessageBox, "warning", staticmethod(lambda *a, **k: QMessageBox.StandardButton.Yes))
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("nope", True)))
+    monkeypatch.setattr(QMessageBox, "information", staticmethod(lambda *a, **k: None))
+    sp.reset_everything()
+    assert win.core.tasks.list()
+
+    # typing RESET actually wipes it, and the open UI reflects it immediately
+    monkeypatch.setattr(QInputDialog, "getText", staticmethod(lambda *a, **k: ("RESET", True)))
+    sp.reset_everything()
+    assert win.core.tasks.list() == []
+    assert win.core.settings.get().theme == "dark"
+    pump(qapp, lambda: tp.table.rowCount() == 0)

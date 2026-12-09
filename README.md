@@ -4,8 +4,11 @@ A lightweight Windows desktop automation assistant: schedule file jobs, **Excel 
 explicit browser workflows, app/document launching and process management, with a transparent execution history. Local-only; no account, no cloud,
 no network traffic of its own.
 
-**What it is not:** DeskPilot does not simulate keyboard/mouse activity, spoof presence, or interact with
-activity-tracking software. There is intentionally no such feature.
+**On mouse/keyboard automation:** DeskPilot's screen-automation task type does drive a real, visible mouse and
+keyboard, because that is what operating a desktop application requires. What it deliberately does **not** do:
+random/human-mimicking movement, an idle "stay active" mode, hiding that it is running, or anything aimed at
+activity-tracking or verification software. It moves at a fixed, configurable pace you choose, always shows a
+visible on-screen indicator with a STOP button while it runs, and every step is one you wrote.
 
 ## What it can automate
 
@@ -32,7 +35,9 @@ you take your hands off first. It has no random jitter, no idle/keep-awake mode 
 presence or at any monitoring software.
 
 **Examples built in:** Tasks > New task > *Example* drop-down fills the form with ready-to-run examples for every type
-(including sample CSV/scripts). Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
+(including sample CSV/scripts). Every Excel and screen example is labelled **[Background]** (runs invisibly, edits
+the file directly, no mouse/keyboard) or **[On screen]** (really operates the mouse and keyboard) so you know which
+you are picking. Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
 **Try the scheduler:** Scheduler > select a task > *Test: run in 1 minute*.
 
 **Finding coordinates:** Tasks > *Mouse position...* shows live pointer x,y (same coordinate space the automation uses).
@@ -99,6 +104,9 @@ tests/               pytest suite
 * **Browser tasks** are limited to the allowed domains you list; password fields and CAPTCHAs are not supported.
 * Emergency stop = pause (persisted across restarts) + cancel running tasks. Resume from the header or Settings.
 * Task output is truncated to 20 KB per run; history is pruned by *History retention*.
+* **Settings > Danger zone > Reset DeskPilot** deletes every task, schedule and execution history, clears the logs,
+  removes generated example files, and restores default settings (type `RESET` to confirm). Scripts you approved
+  are kept on disk, just unapproved. Use it to start completely fresh.
 
 ## Verifying on Windows (what is and is not proven)
 
