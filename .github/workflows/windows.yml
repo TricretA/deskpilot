@@ -1,0 +1,28 @@
+name: windows-build
+on: [push, pull_request, workflow_dispatch]
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - name: Install
+        run: pip install -r requirements-dev.txt -r requirements-browser.txt
+      - name: Tests (includes real Edge browser, PowerShell, registry tests)
+        run: python -m pytest -v -rs
+      - name: Build icon and executable
+        run: |
+          python tools/make_icon.py
+          pyinstaller deskpilot.spec --noconfirm
+      - name: Self-test the packaged exe
+        shell: pwsh
+        run: |
+          $env:DESKPILOT_SELFTEST_OUT = "$PWD\selftest-out.txt"
+          $p = Start-Process -FilePath dist\DeskPilot\DeskPilot.exe -ArgumentList "--self-test" -Wait -PassThru
+          Get-ChildItem $env:TEMP -Filter "deskpilot-home-*" | ForEach-Object { Get-Content "$($_.FullName)\selftest.txt" }
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }
+      - uses: actions/upload-artifact@v4
+        with: { name: DeskPilot-windows, path: dist/DeskPilot }

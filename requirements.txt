@@ -1,0 +1,7 @@
+PySide6-Essentials>=6.7
+pydantic>=2.6
+APScheduler>=3.10,<4
+psutil>=5.9
+openpyxl>=3.1
+pywin32>=306; sys_platform == "win32"
+tzdata; sys_platform == "win32"

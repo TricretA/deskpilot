@@ -1,0 +1,106 @@
+# DeskPilot
+
+A lightweight Windows desktop automation assistant: schedule file jobs, **Excel workbook automation**, approved scripts,
+explicit browser workflows, app/document launching and process management, with a transparent execution history. Local-only; no account, no cloud,
+no network traffic of its own.
+
+**What it is not:** DeskPilot does not simulate keyboard/mouse activity, spoof presence, or interact with
+activity-tracking software. There is intentionally no such feature.
+
+## What it can automate
+
+| Task type | Examples |
+|---|---|
+| **Excel workbook** | Open/create a workbook, import a CSV, write cells/ranges, formulas, bold/number formats, autofit, add sheets, **run macros**, **export PDF**, save/save-as. With Microsoft Excel installed it drives the real application through COM (visible window optional, formulas actually recalculate). Without Excel it edits `.xlsx/.xlsm` files directly. |
+| **File automation** | move, copy, rename, organize by type, duplicate report, timestamped backups, folder change monitor |
+| **Script** | approved `.py` / `.ps1` with args, working directory, timeout, captured output |
+| **Browser** | Edge/Chromium via Playwright: open pages, click, fill forms, extract text, download files, limited to domains you list |
+| **Launch app / open file** | open a document in its default app, or start a program (optionally wait + capture output) |
+| **Process management** | list processes and memory, end specific processes you name |
+
+Example "monthly report" job: Excel task = import `sales.csv` at A1 -> formula `=SUM(B2:B500)` -> format header bold -> export PDF,
+scheduled for the 1st of each month. All of this uses the applications' own APIs (COM, files, Playwright).
+DeskPilot deliberately does **not** synthesize keyboard/mouse input or imitate a person at the keyboard, and it never
+touches activity-tracking software: automation runs are not user activity and are not meant to look like it.
+
+## Run (development)
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate          # Windows   (Linux/macOS: source .venv/bin/activate)
+pip install -r requirements.txt
+python main.py                  # add --minimized to start in the tray
+```
+Optional browser tasks: `pip install -r requirements-browser.txt && playwright install chromium`.
+
+## Test
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q -rs         # ~98 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
+python main.py --self-test      # end-to-end check of the app/exe; prints PASS/FAIL per subsystem
+```
+
+## Quick manual test (5 minutes)
+
+1. **Tasks > New task**: type *File automation*, operation *copy*, pick a source and destination, Save.
+2. Select it, **Run now**. Open **Execution History**: a `success` row appears; click it for the output.
+3. **Scheduler > Edit schedule…**: choose *Daily*; the dialog previews the next run. Check the Dashboard "Next scheduled task".
+4. **Settings > Approve script…**: approve a `.py` file, create a *Script* task for it, run it. Output and errors are captured.
+   Edit the script afterwards and run again: it is refused until you re-approve it (hash check).
+5. Start a long script (`time.sleep(60)`) and press **Cancel run**, or **Emergency stop** (top right): status becomes
+   `cancelled`, and no new job starts until you press **Resume**.
+6. Kill the app mid-run, restart: the run is shown as `interrupted`.
+
+## Architecture
+
+```
+main.py              entry point (single-instance lock, --minimized, --self-test)
+app/                 pure-Python core (no Qt): database, scheduler, execution_engine, task_manager,
+                     security, configuration, logging_manager, system_monitor, startup, application
+automation/          handlers: file_operations, script_execution, browser_automation, process_management
+models/              pydantic models: task (+ per-type config validation), schedule, execution, settings
+ui/                  PySide6: main_window, dashboard, tasks_page, scheduler_page, history_page,
+                     settings_page, bridge (thread-safe signals), components/, styles/
+tests/               pytest suite
+```
+* Workers run in a small thread pool; the UI only receives Qt signals, so it never blocks.
+* Schedules are stored in SQLite and re-registered on every start (APScheduler in-memory, local timezone).
+* Data: `%APPDATA%\DeskPilot` (`deskpilot.db`, `settings.json`, `logs\`). Override with `DESKPILOT_HOME`.
+
+## Behaviour you should know about
+
+* **Authorization model.** Move / rename / organize / overwrite, ending processes and form filling are "destructive".
+  Manual runs always ask for confirmation. Scheduled runs only happen if you ticked *Authorize scheduled changes* on the task.
+* **Scripts** must be approved in Settings (path + SHA-256). A modified script is refused until re-approved.
+  PowerShell runs with `-ExecutionPolicy Bypass` for that single process only (approved scripts only).
+* **File moves never overwrite**; on a name clash the new file gets a ` (1)` suffix. *Duplicates* is report-only.
+  *Monitor* compares a snapshot of the folder each time the task runs (no background watcher, so zero idle cost).
+* **Missed schedules** (app closed at the due time) are skipped, not replayed. One-time schedules in the past do not run.
+* **Interval schedules** without a start date count from application start.
+* **Browser tasks** are limited to the allowed domains you list; password fields and CAPTCHAs are not supported.
+* Emergency stop = pause (persisted across restarts) + cancel running tasks. Resume from the header or Settings.
+* Task output is truncated to 20 KB per run; history is pruned by *History retention*.
+
+## Verifying on Windows (what is and is not proven)
+
+GitHub Actions (`.github/workflows/windows.yml`) runs on a real `windows-latest` machine: the full test suite
+(including real Microsoft Edge automation, PowerShell scripts and the "Start with Windows" registry key), the
+PyInstaller build, and `DeskPilot.exe --self-test`. The built folder is uploaded as the `DeskPilot-windows` artifact.
+
+CI machines have no Microsoft Excel, so the **real-Excel COM path** is only verified on your computer. After installing, run:
+
+```bash
+python -m pytest tests/test_windows_only.py -v -rs
+```
+`test_real_microsoft_excel_end_to_end` must show PASSED (it recalculates formulas in real Excel and exports a PDF).
+If it shows SKIPPED, Excel was not detected.
+
+Notes: `.py` scripts need a Python on PATH when running the packaged exe. Excel tasks run a private, hidden Excel
+instance (never your open Excel windows) unless you tick "Show Excel window".
+
+## Build the Windows executable
+
+On Windows with Python 3.12+: run `build_windows.bat`. It installs dependencies, runs the tests, builds
+`dist\DeskPilot\DeskPilot.exe` with PyInstaller (`deskpilot.spec`) and verifies it with `--self-test`.
+"Start with Windows" writes `HKCU\...\Run` (no admin rights).
