@@ -51,12 +51,24 @@ def test_steps_translate_to_real_input_calls(fake):
     assert "NOTE: hi" in c.output()
 
 
-def test_type_table_uses_tab_between_cells_and_enter_per_row(fake):
+def test_type_table_uses_tab_between_cells_then_left_and_down_to_start_the_next_row(fake):
+    """Regression test: the row break must NOT be a bare Enter. Some spreadsheet apps (unlike Excel) don't
+    return the cursor to the row's starting column after Tab+Enter, which causes a diagonal drift. Explicit
+    Left-then-Down avoids depending on that app-specific behaviour at all."""
     sa.run(stask([{"action": "type_table", "rows": [["a", 1, "=B1*2"], ["b", 2, None]]}]), ctx())
     keys = [e[:2] for e in fake.log]
     assert keys == [("write", "a"), ("press", "tab"), ("write", "1"), ("press", "tab"), ("write", "=B1*2"),
-                    ("press", "enter"), ("write", "b"), ("press", "tab"), ("write", "2"), ("press", "tab"),
-                    ("press", "enter")]
+                    ("press", "left"), ("press", "down"),
+                    ("write", "b"), ("press", "tab"), ("write", "2"), ("press", "tab"),
+                    ("press", "left"), ("press", "down")]
+    lefts = [e for e in fake.log if e[0] == "press" and e[1] == "left"]
+    assert all(e[2] == 2 for e in lefts)   # left exactly (columns - 1), whatever the row width
+
+
+def test_type_table_single_column_skips_the_left_press(fake):
+    sa.run(stask([{"action": "type_table", "rows": [["only"], ["one"]]}]), ctx())
+    keys = [e[:2] for e in fake.log]
+    assert keys == [("write", "only"), ("press", "down"), ("write", "one"), ("press", "down")]
 
 
 def test_type_table_from_csv(fake, tmp_path):

@@ -35,16 +35,28 @@ screen stays clear. Emergency stop and Cancel also work, and slamming the mouse 
 corner** aborts instantly (fail-safe). A countdown (default 5 s) lets you take your hands off first. It has no
 idle/keep-awake mode and nothing aimed at any monitoring software.
 
-**Examples built in:** Tasks > New task > *Example* drop-down fills the form with ready-to-run examples for every type
-(including sample CSV/scripts). Every Excel and screen example is labelled **[Background]** (runs invisibly, edits
-the file directly, no mouse/keyboard) or **[On screen]** (really operates the mouse and keyboard) so you know which
-you are picking. Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
+**Examples built in:** Tasks > New task > *Example* drop-down. The list is deliberately short (about 5-7)
+and weighted toward on-screen demos, because a page of background-only examples doesn't show you anything
+actually happening. It's labelled **[Background]** (runs invisibly, edits the file directly) or **[On screen]**
+(really operates the mouse and keyboard). Try them in order: *Mouse glide test* (seconds, confirms screen
+control works at all) -> *Calculator demo* -> *Notepad letter demo* (~2 min) -> *Live sales sheet* (~6 min) ->
+**Financial Report 2026** (~15-25 min): a full multi-section workbook - a transaction register, a monthly
+analysis, a budget-vs-actual comparison, a 2027 forecast, a dashboard - typed on screen with real formulas,
+cell by cell, into whatever app owns `.xlsx` (GridCraft included). Every other task type still works fully by
+hand (Tasks > New task, no example needed); only the example *list* was trimmed, not the capability.
+Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
 **Try the scheduler:** Scheduler > select a task > *Test: run in 1 minute*.
 
 **Finding coordinates:** Tasks > *Mouse position...* shows live pointer x,y (same coordinate space the automation uses).
 For buttons whose position changes, save a small PNG of the button and use the `click_image` step.
 Screen steps: `launch, wait, focus_window, move, click, double_click, right_click, click_image, type, type_table, press, hotkey, scroll, screenshot, note`.
-Typing supports plain keyboard characters (ASCII). Test it first with the built-in *Mouse glide test* example.
+Typing supports plain keyboard characters (ASCII).
+
+**`type_table` and cell navigation:** moving to the next row never relies on a bare Enter returning the
+cursor to the row's starting column - that is a specific Excel behaviour not every spreadsheet app
+replicates, and without it each row drifts one column further right than the last (a diagonal pattern).
+Instead it presses Left enough times to get back to the first column, then Down once: this only assumes
+ordinary arrow-key cell navigation, which is standard in effectively every spreadsheet grid.
 
 ## Run (development)
 
@@ -60,8 +72,9 @@ Optional browser tasks: `pip install -r requirements-browser.txt && playwright i
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q -rs         # ~98 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
-xvfb-run -a python tools/screen_e2e.py   # (Linux) REAL mouse+keyboard test in a real window; Windows: python tools/screen_e2e.py
+python -m pytest -q -rs         # ~150 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
+xvfb-run -a python tools/screen_e2e.py        # (Linux) REAL mouse+keyboard test in a real window; Windows: drop xvfb-run
+xvfb-run -a python tools/spreadsheet_e2e.py   # REAL test of the type_table cell navigation against a grid widget
 python main.py --self-test      # end-to-end check of the app/exe; prints PASS/FAIL per subsystem
 ```
 

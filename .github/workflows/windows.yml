@@ -25,6 +25,11 @@ jobs:
         env:
           QT_QPA_PLATFORM: windows
         run: python tools/screen_e2e.py
+      - name: REAL spreadsheet-grid cell-navigation end-to-end (the type_table fix) on the Windows desktop
+        continue-on-error: true
+        env:
+          QT_QPA_PLATFORM: windows
+        run: python tools/spreadsheet_e2e.py
       - name: Build icon and executable
         run: |
           python tools/make_icon.py

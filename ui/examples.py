@@ -34,8 +34,6 @@ $n = (Get-ChildItem -Path $Folder -File).Count
 Write-Output "$n file(s) in $Folder"
 '''
 
-SAMPLE_CSV = "item,qty,price\nPens,10,1.5\nNotebooks,4,3.25\nStaplers,2,8\n"
-
 SCRIPT_GUIDE = """HOW TO GET A SCRIPT THAT WORKS WITH DESKPILOT
 
 1. Ask an AI (copy this prompt, then describe what you need at the end):
@@ -98,23 +96,137 @@ def live_sheet_files() -> tuple[Path, Path]:
     return xlsx, csvp
 
 
-def live_big_files() -> tuple[Path, Path]:
-    """(blank workbook, 60-row sales CSV with Revenue formulas) for the long on-screen analytics demo."""
-    from automation.excel_automation import demo_sales
-    d = _ex_dir()
-    csvp, xlsx = d / "live_sales_60.csv", d / "live_blank_big.xlsx"
-    if not csvp.exists():
-        import csv
-        rows = demo_sales(60, seed=21)
-        with open(csvp, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(rows[0] + ["Revenue"])
-            for r, row in enumerate(rows[1:], start=2):
-                w.writerow(row + [f"=D{r}*E{r}"])
-    if not xlsx.exists():
+FR_SAMPLE = [
+    ("Client Project Alpha", "Income", "Services", 185000, 0),
+    ("Website Maintenance", "Income", "Services", 45000, 0),
+    ("Automation Setup", "Income", "Services", 92000, 0),
+    ("Software Subscription", "Expense", "Software", 0, 8500),
+    ("Internet", "Expense", "Utilities", 0, 5000),
+    ("Office Supplies", "Expense", "Operations", 0, 6200),
+    ("Mobile App Milestone", "Income", "Services", 135000, 0),
+    ("Transport", "Expense", "Travel", 0, 4800),
+    ("Cloud Hosting", "Expense", "Software", 0, 7200),
+    ("Consulting", "Income", "Services", 78000, 0),
+    ("Marketing", "Expense", "Marketing", 0, 12500),
+    ("Equipment", "Expense", "Equipment", 0, 28000),
+]
+FR_BUDGET = [("Software", 90000), ("Utilities", 60000), ("Operations", 75000),
+            ("Travel", 50000), ("Marketing", 80000), ("Equipment", 100000)]
+
+
+def financial_report_blank() -> Path:
+    p = _ex_dir() / "financial_report_blank.xlsx"
+    if not p.exists():
         import openpyxl
-        openpyxl.Workbook().save(xlsx)
-    return xlsx, csvp
+        openpyxl.Workbook().save(p)
+    return p
+
+
+def financial_report_2026_steps(open_path: str) -> list[dict]:
+    """Rebuilds the same 'Financial Report 2026' workbook (transactions, monthly analysis, budget vs
+    actual, a 2027 forecast, a dashboard) ON SCREEN by typing it into your spreadsheet app, instead of
+    writing the .xlsx file directly.
+
+    Everything lives on one sheet, in separate blocks of cells, so every formula is a same-sheet
+    reference: no sheet-switching or sheet-renaming keyboard shortcuts are needed, because those differ
+    between spreadsheet apps and have not been verified in GridCraft. Moving between blocks uses only
+    Ctrl+Home plus arrow-key presses (ordinary cell navigation, not an app-specific shortcut). You can
+    split the blocks into separate tabs afterwards with ordinary cut/paste if you want that look.
+    """
+    from datetime import date
+
+    def goto(col: int, row: int) -> list[dict]:
+        s = [{"action": "hotkey", "keys": "ctrl+home"}]
+        if col > 1:
+            s.append({"action": "press", "keys": "right", "times": col - 1})
+        if row > 1:
+            s.append({"action": "press", "keys": "down", "times": row - 1})
+        return s
+
+    steps = [{"action": "launch", "path": open_path}, {"action": "wait", "seconds": 10},
+             {"action": "note", "text": "Spreadsheet should be open with cell A1 selected"}]
+
+    # ---- Transactions: A1, rows 1-50 (title, header, 48 data rows)
+    tx_rows = [["TRANSACTION REGISTER | 2026"],
+               ["Date", "Description", "Type", "Category", "Income (KES)", "Expense (KES)", "Net (KES)", "Month"]]
+    for m in range(1, 13):
+        chosen = FR_SAMPLE[:4] if m % 3 else FR_SAMPLE[4:8]
+        for j, (desc, typ, cat, inc, exp) in enumerate(chosen):
+            r = len(tx_rows) + 1
+            d = date(2026, m, min(5 + j * 6, 27))
+            tx_rows.append([d.isoformat(), desc, typ, cat, inc, exp, f"=E{r}-F{r}", d.strftime("%B")])
+    last_tx = len(tx_rows)   # 50
+    steps.append({"action": "type_table", "rows": tx_rows})
+
+    # ---- Monthly Analysis: J1, rows 1-15 (SUMIF/COUNTIF against the Month-name column H -
+    # a plain text match, so it does not depend on whether the app parsed column A as a real date)
+    steps += goto(10, 1)
+    monthly_rows = [["MONTHLY FINANCIAL ANALYSIS | 2026"],
+                    ["Month", "Income (KES)", "Expenses (KES)", "Net Profit (KES)", "Profit Margin",
+                     "Transactions", "Expense Ratio"]]
+    for m in range(1, 13):
+        r = len(monthly_rows) + 1
+        name = date(2026, m, 1).strftime("%B")
+        monthly_rows.append([name, f"=SUMIF($H$3:$H${last_tx},J{r},$E$3:$E${last_tx})",
+                             f"=SUMIF($H$3:$H${last_tx},J{r},$F$3:$F${last_tx})",
+                             f"=K{r}-L{r}", f"=IFERROR(M{r}/K{r},0)",
+                             f"=COUNTIF($H$3:$H${last_tx},J{r})", f"=IFERROR(L{r}/K{r},0)"])
+    monthly_rows.append(["ANNUAL TOTAL", "=SUM(K3:K14)", "=SUM(L3:L14)", "=SUM(M3:M14)",
+                         "=IFERROR(M15/K15,0)", "=SUM(O3:O14)", "=IFERROR(L15/K15,0)"])
+    steps.append({"action": "type_table", "rows": monthly_rows})
+
+    # ---- Budget vs Actual: T1, rows 1-9
+    steps += goto(20, 1)
+    budget_rows = [["BUDGET VS ACTUAL | 2026"],
+                   ["Category", "Annual Budget (KES)", "Actual Expense (KES)", "Variance (KES)",
+                    "Variance %", "Status"]]
+    for cat, amount in FR_BUDGET:
+        r = len(budget_rows) + 1
+        budget_rows.append([cat, amount, f"=SUMIF($D$3:$D${last_tx},T{r},$F$3:$F${last_tx})",
+                            f"=U{r}-V{r}", f"=IFERROR(W{r}/U{r},0)",
+                            f'=IF(W{r}>=0,"Within Budget","Over Budget")'])
+    budget_rows.append(["TOTAL", "=SUM(U3:U8)", "=SUM(V3:V8)", "=SUM(W3:W8)", "=IFERROR(W9/U9,0)",
+                        '=IF(W9>=0,"Within Budget","Over Budget")'])
+    steps.append({"action": "type_table", "rows": budget_rows})
+
+    # ---- Forecast 2027: A53, rows 53-63
+    steps += goto(1, 53)
+    forecast_rows = [["FINANCIAL FORECAST | 2027"],
+                     ["Based on 2026 totals with editable growth assumptions"],
+                     ["Assumption / Metric", "Value", "Notes"],
+                     ["Revenue growth assumption", 0.10, "Editable assumption: 10% growth"],
+                     ["Expense growth assumption", 0.06, "Editable assumption: 6% growth"],
+                     ["2026 annual income", "=K15", "Linked from the Monthly Analysis total"],
+                     ["2026 annual expenses", "=L15", "Linked from the Monthly Analysis total"],
+                     ["2027 projected income", "=B58*(1+B56)", "Income adjusted by the growth assumption"],
+                     ["2027 projected expenses", "=B59*(1+B57)", "Expenses adjusted by the growth assumption"],
+                     ["2027 projected net profit", "=B60-B61", "Projected income less expenses"],
+                     ["2027 projected profit margin", "=IFERROR(B62/B60,0)", "Net profit over income"]]
+    steps.append({"action": "type_table", "rows": forecast_rows})
+
+    # ---- Dashboard: J18, rows 18-31
+    steps += goto(10, 18)
+    dash_rows = [["FINANCIAL REPORT 2026"],
+                ["Annual performance overview | Illustrative sample figures | Replace with actual data"],
+                ["Metric", "Value", "Interpretation"],
+                ["Total Income", "=K15", "Total recorded income for the year"],
+                ["Total Expenses", "=L15", "Total recorded expenses for the year"],
+                ["Net Profit", "=M15", "Income less expenses"],
+                ["Profit Margin", "=N15", "Net profit as a share of income"],
+                ["Expense Ratio", "=P15", "Expenses as a share of income"],
+                ["Transaction Count", "=O15", "Number of registered transactions"],
+                ["Average Monthly Income", "=AVERAGE(K3:K14)", "Average income per month"],
+                ["Average Monthly Expenses", "=AVERAGE(L3:L14)", "Average expenses per month"],
+                ["Best Revenue Month", "=INDEX(J3:J14,MATCH(MAX(K3:K14),K3:K14,0))", "Month with highest income"],
+                ["Highest Expense Month", "=INDEX(J3:J14,MATCH(MAX(L3:L14),L3:L14,0))", "Month with highest expenses"],
+                ["DATA NOTE", "All figures are illustrative sample data, not actual accounts."]]
+    steps.append({"action": "type_table", "rows": dash_rows})
+
+    steps += goto(1, 1)
+    steps.append({"action": "wait", "seconds": 2})
+    steps.append({"action": "screenshot",
+                  "path": str(Path.home() / "Documents" / "DeskPilot Screenshots" / "financial_report_2026_{date}.png")})
+    return steps
 
 
 def ensure_files(kind: str) -> None:
@@ -122,8 +234,8 @@ def ensure_files(kind: str) -> None:
         create_sample_scripts()
     elif kind == "live_sheet":
         live_sheet_files()
-    elif kind == "live_big":
-        live_big_files()
+    elif kind == "financial_report":
+        financial_report_blank()
 
 
 def _ex_dir() -> Path:
@@ -132,93 +244,28 @@ def _ex_dir() -> Path:
     return d
 
 
-def _sample_csv() -> Path:
-    p = _ex_dir() / "sample_sales.csv"
-    if not p.exists():
-        p.write_text(SAMPLE_CSV, encoding="utf-8")
-    return p
-
-
 def build_examples() -> dict[str, list[dict]]:
-    """Examples per task type. Built on demand so paths match this user's folders."""
+    """A short, curated example list (about 5-7 total): mostly things that visibly operate the screen,
+    since that is what demonstrates DeskPilot actually working. The one exception is simple folder tidying,
+    which is genuinely useful running quietly in the background. Every other task type still works fully
+    by hand (Tasks > New task), it just has no pre-built example cluttering the dropdown."""
     home = Path.home()
     docs, dl = home / "Documents", home / "Downloads"
     ex = _ex_dir()
     E = lambda title, name, desc, config, **kw: dict(title=title, name=name, description=desc, config=config, **kw)
     return {
         "file": [
-            E("Back up Documents (timestamped copy)", "Back up Documents", "Copies Documents into a new dated folder",
-              {"operation": "backup", "source": str(docs), "destination": str(home / "DeskPilot Backups")}, timeout=3600),
-            E("Zip a folder", "Zip Documents", "Compresses Documents into one dated .zip",
-              {"operation": "zip", "source": str(docs), "destination": str(home / "DeskPilot Backups")}, timeout=3600),
-            E("Tidy Downloads by file type", "Tidy Downloads", "Moves files into Images / Documents / Video / ... folders",
+            E("[Background] Tidy Downloads by file type", "Tidy Downloads",
+              "Runs quietly: moves files into Images / Documents / Video / ... folders. The one background "
+              "example kept in this list, because simple folder tidying genuinely doesn't need watching",
               {"operation": "organize", "source": str(dl)}),
-            E("Archive downloads older than 60 days", "Archive old downloads", "Moves old files into Downloads/Archive",
-              {"operation": "move", "source": str(dl), "destination": str(dl / "Archive"), "older_than_days": 60}),
-            E("Rename files: IMG_ -> Photo_", "Rename photos", "Replaces text in file names",
-              {"operation": "rename", "source": str(home / "Pictures"), "pattern": "*.jpg", "rename_find": "IMG_", "rename_replace": "Photo_"}),
-            E("Find duplicate files (report only)", "Find duplicates", "Lists identical files; deletes nothing",
-              {"operation": "duplicates", "source": str(home / "Pictures"), "recursive": True}),
-            E("Watch a folder for changes", "Watch Documents", "Reports files added/changed/removed since the last run",
-              {"operation": "monitor", "source": str(docs), "recursive": True}),
         ],
         "script": [
-            E("Python: write a report file (sample)", "Sample Python report", "Approve the sample script in Settings first",
+            E("[Background] Python: write a report file (sample)", "Sample Python report",
+              "Shows the approve-then-run workflow. Approve the sample script in Settings first",
               {"path": str(scripts_dir() / "sample_report.py"), "args": f'"{home / "DeskPilot Reports"}"'}, ensure="scripts"),
-            E("PowerShell: count files in a folder (sample)", "Sample PowerShell count", "Approve the sample script in Settings first",
-              {"path": str(scripts_dir() / "sample_count_files.ps1"), "args": f'-Folder "{dl}"'}, ensure="scripts"),
         ],
-        "excel": [
-            E("[Background, instant] Sales report from a CSV (works with GridCraft)", "Sales report", "NOT on screen: writes the file directly, nothing moves. Imports a CSV, adds totals, formats, saves .xlsx",
-              {"workbook": str(ex / "sales_report.xlsx"), "create_if_missing": True, "backend": "file", "save_on_finish": True, "open_after": False,
-               "steps": [{"action": "import_csv", "cell": "A1", "path": str(_sample_csv())},
-                         {"action": "set_cell", "cell": "D1", "value": "total"},
-                         {"action": "formula", "cell": "D2", "value": "=B2*C2"},
-                         {"action": "formula", "cell": "D3", "value": "=B3*C3"},
-                         {"action": "formula", "cell": "D4", "value": "=B4*C4"},
-                         {"action": "set_cell", "cell": "A6", "value": "Grand total"},
-                         {"action": "formula", "cell": "D6", "value": "=SUM(D2:D4)"},
-                         {"action": "format", "cell": "A1:D1", "bold": True},
-                         {"action": "format", "cell": "D2:D6", "number_format": "0.00"},
-                         {"action": "autofit"}]}),
-            E("[Background, instant] COMPLEX sales analytics workbook (data, formulas, charts, formatting)", "Sales analytics workbook (background)",
-              "NOT on screen: writes the file directly, nothing moves. For on-screen work use the [On screen] examples. 120 generated sales rows, revenue formulas, styled header, frozen panes, conditional highlighting, regional + product summary sheets with a bar chart and a pie chart",
-              {"workbook": str(ex / "sales_analytics.xlsx"), "create_if_missing": True, "backend": "file", "open_after": False,
-               "steps": [{"action": "rename_sheet", "value": "Data"},
-                         {"action": "generate_data", "cell": "A1", "kind": "sales", "count": 120, "seed": 7},
-                         {"action": "set_cell", "cell": "F1", "value": "Revenue"},
-                         {"action": "formula_fill", "cell": "F2", "count": 120, "value": "=D{r}*E{r}"},
-                         {"action": "format", "cell": "A1:F1", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF", "align": "center", "border": True},
-                         {"action": "format", "cell": "E2:F121", "number_format": "#,##0.00"},
-                         {"action": "freeze", "cell": "A2"},
-                         {"action": "conditional_format", "cell": "F2:F121", "threshold": 500, "fill": "C6EFCE"},
-                         {"action": "autofit"},
-                         {"action": "add_sheet", "sheet": "Summary"},
-                         {"action": "set_range", "sheet": "Summary", "cell": "A1", "values": [
-                             ["Region", "Revenue", "Avg order"],
-                             ["North", "=SUMIF(Data!B2:B121,A2,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A2,Data!F2:F121)"],
-                             ["South", "=SUMIF(Data!B2:B121,A3,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A3,Data!F2:F121)"],
-                             ["East", "=SUMIF(Data!B2:B121,A4,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A4,Data!F2:F121)"],
-                             ["West", "=SUMIF(Data!B2:B121,A5,Data!F2:F121)", "=AVERAGEIF(Data!B2:B121,A5,Data!F2:F121)"],
-                             ["TOTAL", "=SUM(B2:B5)", "=AVERAGE(Data!F2:F121)"]]},
-                         {"action": "set_range", "sheet": "Summary", "cell": "A9", "values": [
-                             ["Product", "Units"],
-                             ["Pens", "=SUMIF(Data!C2:C121,A10,Data!D2:D121)"], ["Notebooks", "=SUMIF(Data!C2:C121,A11,Data!D2:D121)"],
-                             ["Staplers", "=SUMIF(Data!C2:C121,A12,Data!D2:D121)"], ["Markers", "=SUMIF(Data!C2:C121,A13,Data!D2:D121)"],
-                             ["Folders", "=SUMIF(Data!C2:C121,A14,Data!D2:D121)"], ["Lamps", "=SUMIF(Data!C2:C121,A15,Data!D2:D121)"]]},
-                         {"action": "format", "sheet": "Summary", "cell": "A1:C1", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF"},
-                         {"action": "format", "sheet": "Summary", "cell": "A9:B9", "bold": True, "fill": "1F4E78", "font_color": "FFFFFF"},
-                         {"action": "format", "sheet": "Summary", "cell": "A6:C6", "bold": True, "fill": "DDEBF7"},
-                         {"action": "format", "sheet": "Summary", "cell": "B2:C6", "number_format": "#,##0.00"},
-                         {"action": "chart", "sheet": "Summary", "kind": "bar", "data_range": "B1:B5", "cats_range": "A2:A5", "cell": "E2", "title": "Revenue by region"},
-                         {"action": "chart", "sheet": "Summary", "kind": "pie", "data_range": "B9:B15", "cats_range": "A10:A15", "cell": "E22", "title": "Units by product"},
-                         {"action": "autofit", "sheet": "Summary"}]}),
-            E("[Background, instant] Add a row to a daily log workbook", "Daily log row", "Appends date + note on every run ({date} is filled in)",
-              {"workbook": str(ex / "daily_log.xlsx"), "create_if_missing": True, "backend": "file",
-               "steps": [{"action": "append_row", "values": [["{date} {time}", "Automated check ran", 1]]}]}),
-            E("[Background] Open a workbook in your spreadsheet app", "Open sales report", "Saves nothing, just opens the file in its default app (GridCraft)",
-              {"workbook": str(ex / "sales_report.xlsx"), "backend": "file", "save_on_finish": False, "open_after": True, "steps": []}),
-        ],
+        "excel": [],
         "screen": [
             E("[On screen] Mouse glide test (watch the pointer draw a square)", "Mouse glide test",
               "Quickest way to see it work: the pointer glides around a square. Fail-safe: top-left corner stops it",
@@ -236,11 +283,11 @@ def build_examples() -> dict[str, list[dict]]:
                "steps": [{"action": "launch", "path": r"C:\Windows\System32\notepad.exe"}, {"action": "wait", "seconds": 4},
                          {"action": "type", "text": "Weekly status - {date}\n\n"},
                          {"action": "type", "text": "Hi team,\nHere is what I finished this week with DeskPilot:\n"},
-                         {"action": "type", "text": "- Backed up my documents\n- Built the sales analytics workbook\n- Cleaned my Downloads folder\n\n"},
+                         {"action": "type", "text": "- Backed up my documents\n- Built a workbook on screen\n- Cleaned my Downloads folder\n\n"},
                          {"action": "type", "text": "Next week I will automate the monthly report.\n\nThanks!\n"},
                          {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2}]}, timeout=900),
             E("[On screen] LIVE: build a sales sheet in your spreadsheet app (GridCraft/Excel), ~6 minutes", "Live sales sheet",
-              "Opens a blank workbook in your default spreadsheet app, then types 40 rows x 6 columns (with formulas), bolds the header, adds a total. Works with any app that behaves like Excel (Tab = next cell, Enter = next row)",
+              "Opens a blank workbook in your default spreadsheet app, then types 40 rows x 6 columns (with formulas), bolds the header, adds a total",
               {"countdown_seconds": 5, "step_delay": 1.0, "type_interval": 0.1, "cell_delay": 0.4,
                "steps": [{"action": "launch", "path": str(ex / "live_blank.xlsx")}, {"action": "wait", "seconds": 10},
                          {"action": "note", "text": "Spreadsheet should be open with cell A1 selected"},
@@ -251,64 +298,22 @@ def build_examples() -> dict[str, list[dict]]:
                          {"action": "hotkey", "keys": "ctrl+b"}, {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2},
                          {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "live_sheet_{date}.png")}]},
               ensure="live_sheet", timeout=3600),
-            E("[On screen] LIVE COMPLEX: sales analytics typed into your spreadsheet app, ~9 minutes", "Live sales analytics",
-              "Opens a blank workbook in your default spreadsheet app and builds it on screen: 60 data rows with revenue formulas, a TOTAL row, a regional summary block (SUMIF / AVERAGEIF), bold headers. Charts and fills need your app's own menus: add click_image steps with screenshots of its buttons. Shortcuts assume Excel-like behaviour",
-              {"countdown_seconds": 5, "step_delay": 1.0, "type_interval": 0.1, "cell_delay": 0.4, "move_duration": 1.2,
-               "steps": [{"action": "launch", "path": str(ex / "live_blank_big.xlsx")}, {"action": "wait", "seconds": 10},
-                         {"action": "note", "text": "Spreadsheet should be open with cell A1 selected"},
-                         {"action": "type_table", "path": str(ex / "live_sales_60.csv")},
-                         {"action": "type", "text": "TOTAL"}, {"action": "press", "keys": "tab", "times": 5},
-                         {"action": "type", "text": "=SUM(F2:F61)"}, {"action": "press", "keys": "enter"},
-                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "press", "keys": "right", "times": 7},
-                         {"action": "type_table", "rows": [
-                             ["Region", "Revenue", "Avg order"],
-                             ["North", "=SUMIF($B$2:$B$61,H2,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H2,$F$2:$F$61)"],
-                             ["South", "=SUMIF($B$2:$B$61,H3,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H3,$F$2:$F$61)"],
-                             ["East", "=SUMIF($B$2:$B$61,H4,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H4,$F$2:$F$61)"],
-                             ["West", "=SUMIF($B$2:$B$61,H5,$F$2:$F$61)", "=AVERAGEIF($B$2:$B$61,H5,$F$2:$F$61)"],
-                             ["ALL", "=SUM(I2:I5)", "=AVERAGE(F2:F61)"]]},
-                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "hotkey", "keys": "shift+right", "times": 5},
-                         {"action": "hotkey", "keys": "ctrl+b"},
-                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "press", "keys": "right", "times": 7},
-                         {"action": "hotkey", "keys": "shift+right", "times": 2}, {"action": "hotkey", "keys": "ctrl+b"},
-                         {"action": "hotkey", "keys": "ctrl+home"}, {"action": "wait", "seconds": 2},
-                         {"action": "screenshot", "path": str(home / "Documents" / "DeskPilot Screenshots" / "live_analytics_{date}.png")}]},
-              ensure="live_big", timeout=3600),
+            E("[On screen] LIVE: Financial Report 2026 (full on-screen rebuild, ~15-25 min)", "Financial Report 2026",
+              "The flagship complex example: types a complete multi-section workbook on screen - a 48-row "
+              "transaction register, a monthly income/expense analysis, a budget-vs-actual comparison, a 2027 "
+              "forecast and a dashboard summary, all formula-driven, in KES. Everything is one sheet in separate "
+              "blocks (see the task's own notes for why), so no sheet-switching shortcuts are guessed at. This is "
+              "the on-screen version of a 'Financial Report 2026' script generated by an AI: it types every cell "
+              "and formula into your spreadsheet app instead of writing the .xlsx file in the background.",
+              {"countdown_seconds": 5, "step_delay": 0.6, "type_interval": 0.05, "cell_delay": 0.25,
+               "move_duration": 1.0, "steps": financial_report_2026_steps(str(_ex_dir() / "financial_report_blank.xlsx"))},
+              ensure="financial_report", timeout=3600),
         ],
-        "browser": [
-            E("Read a page headline", "Read headline", "Opens a page and reports the main heading",
-              {"allowed_domains": ["example.com"], "start_url": "https://example.com",
-               "steps": [{"action": "extract", "selector": "h1"}]}),
-            E("Download a file from a page (click a link)", "Download from page", "Edit the domain, URL and selector for your site",
-              {"allowed_domains": ["example.com"], "start_url": "https://example.com/downloads",
-               "steps": [{"action": "download", "selector": "a.download"}], "download_dir": str(dl)}),
-        ],
-        "process": [
-            E("List the 25 biggest memory users", "Top processes", "Reports PID, memory and name", {"action": "list"}),
-            E("End a program by name (example: notepad.exe)", "Close Notepad", "Ends every process with this exact name",
-              {"action": "terminate", "name": "notepad.exe"}),
-        ],
-        "launch": [
-            E("Open your Downloads folder", "Open Downloads", "Opens the folder in File Explorer",
-              {"mode": "document", "path": str(dl)}),
-            E("Start a program and wait", "Run program", "Edit the path to the program you want",
-              {"mode": "program", "path": r"C:\Windows\System32\notepad.exe", "wait": False}),
-        ],
-        "download": [
-            E("Download a file into Downloads", "Download file", "Edit the URL; existing files are never overwritten",
-              {"url": "https://example.com/file.pdf", "destination": str(dl)}),
-        ],
-        "textfile": [
-            E("Append a timestamp to a work log", "Work log", "Adds one line per run",
-              {"path": str(home / "Documents" / "work_log.txt"), "text": "{datetime} - automation ran", "mode": "append"}),
-        ],
-        "notify": [
-            E("Reminder: stretch break", "Stretch reminder", "Shows a desktop notification (pair it with a schedule)",
-              {"title": "DeskPilot reminder", "message": "Time to stand up and stretch."}),
-        ],
-        "chain": [
-            E("Report pipeline: back up, then build report, then remind", "Morning pipeline",
-              "Runs existing tasks in order. Create tasks with these names first (use their examples)",
-              {"tasks": ["Back up Documents", "Sales report", "Stretch reminder"], "stop_on_failure": True}),
-        ],
+        "browser": [],
+        "process": [],
+        "launch": [],
+        "download": [],
+        "textfile": [],
+        "notify": [],
+        "chain": [],
     }

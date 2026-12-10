@@ -53,19 +53,28 @@ def _launch(step: ScreenStep, ctx: RunContext) -> None:
 
 
 def _type_table(be, step: ScreenStep, cfg: ScreenConfig, ctx: RunContext) -> int:
+    """Types a grid of rows using Tab between cells. Moving to the next row does NOT rely on Enter
+    returning to the row's starting column after a Tab sequence: that is a specific Excel behaviour
+    that not every spreadsheet app replicates, and when it is missing each row lands one column further
+    right than the last (a diagonal drift). Instead we explicitly press Left enough times to get back to
+    the first column, then Down once - this only assumes ordinary arrow-key cell navigation, which is
+    standard in essentially every spreadsheet grid."""
     rows = step.rows or read_csv(step.path)
     cells = 0
     for r, row in enumerate(rows):
+        n = len(row)
         for c, v in enumerate(row):
             ctx.check()
             text = "" if v is None else expand_vars(str(v))
             if text:
                 be.write(text, cfg.type_interval)
             cells += 1
-            if c < len(row) - 1:
+            if c < n - 1:
                 be.press("tab", 1)
             _sleep(ctx, cfg.cell_delay)
-        be.press("enter", 1)
+        if n > 1:
+            be.press("left", n - 1)
+        be.press("down", 1)
         ctx.say(f"  row {r + 1}/{len(rows)} typed")
     return cells
 

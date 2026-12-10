@@ -201,7 +201,9 @@ def test_excel_task_through_dialog_and_run(win, qapp, tmp_path):
     assert openpyxl.load_workbook(tmp_path / "r.xlsx").active["A1"].value == "hi"
 
 
-def test_every_example_validates_and_loads_into_the_editor(win, qapp):
+def test_example_library_is_short_and_mostly_on_screen(win, qapp):
+    """The example list is deliberately curated small (~5-7), weighted to on-screen demos: a huge list of
+    background-only examples doesn't show the user anything is actually happening."""
     from ui import examples
     all_ex = examples.build_examples()
     assert set(all_ex) == {"file", "script", "excel", "browser", "process", "launch", "download", "textfile", "notify", "chain", "screen"}
@@ -210,26 +212,29 @@ def test_every_example_validates_and_loads_into_the_editor(win, qapp):
         for e in lst:
             Task(name=e["name"], type=ttype, config=e["config"])        # must validate as written
             n += 1
-    assert n >= 25
+    assert 5 <= n <= 7
+    on_screen = sum(1 for e in all_ex["screen"] if e["title"].startswith("[On screen]"))
+    background = sum(len(lst) for t, lst in all_ex.items() if t != "screen")
+    assert on_screen >= background          # on-screen examples dominate the list
     d = TaskDialog(win)
-    idx = next(i for i in range(d.example.count()) if d.example.itemText(i).endswith("Sales report from a CSV (works with GridCraft)"))
+    idx = next(i for i in range(d.example.count()) if d.example.itemText(i).endswith("Tidy Downloads by file type"))
     d.example.setCurrentIndex(idx)
     d._save()
     t = d.result_task
-    assert t.type == "excel" and t.config["backend"] == "file" and t.config["steps"][0]["action"] == "import_csv"
+    assert t.type == "file" and t.config["operation"] == "organize"
 
 
-def test_sales_example_really_runs_and_produces_a_workbook(win, qapp, tmp_path):
-    import openpyxl
+def test_the_one_background_example_really_runs_and_organizes_files(win, qapp, tmp_path):
     from ui import examples
-    e = examples.build_examples()["excel"][0]
-    cfg = {**e["config"], "workbook": str(tmp_path / "s.xlsx")}
-    t = win.core.tasks.create(Task(name="s", type="excel", config=cfg))
+    src = tmp_path / "src"; src.mkdir()
+    (src / "a.jpg").write_text("x"); (src / "b.pdf").write_text("x")
+    e = next(x for x in examples.build_examples()["file"] if "Tidy Downloads" in x["title"])
+    cfg = {**e["config"], "source": str(src)}
+    t = win.core.tasks.create(Task(name="t", type="file", config=cfg))
     win.core.engine.submit(t.id, "manual", confirmed=True)
     hp = dict(win.pages)["Execution History"]
     assert pump(qapp, lambda: hp.table.rowCount() == 1 and hp.table.item(0, 4).text() == "success")
-    ws = openpyxl.load_workbook(tmp_path / "s.xlsx").active
-    assert ws["A2"].value == "Pens" and ws["D6"].value == "=SUM(D2:D4)" and ws["A1"].font.bold
+    assert (src / "Images" / "a.jpg").exists() and (src / "Documents" / "b.pdf").exists()
 
 
 def test_notify_task_reaches_the_ui(win, qapp):
@@ -282,13 +287,18 @@ def test_every_screen_example_builds_its_support_files(win):
 def test_example_titles_say_whether_the_screen_is_operated():
     from ui import examples
     from models.task import Task
-    for e in examples.build_examples()["excel"]:
-        assert e["title"].startswith("[Background") or e["title"].startswith("[On screen]"), e["title"]
+    for e in examples.build_examples()["file"] + examples.build_examples()["script"]:
+        assert e["title"].startswith("[Background]"), e["title"]
     assert all(e["title"].startswith("[On screen]") for e in examples.build_examples()["screen"])
-    big = next(e for e in examples.build_examples()["screen"] if "LIVE COMPLEX" in e["title"])
+    big = next(e for e in examples.build_examples()["screen"] if "Financial Report 2026" in e["title"])
     cfg = Task(name="x", type="screen", config=big["config"]).typed_config()
-    est = (61 * 6 + 18) * (cfg.cell_delay + 0.7) + len(cfg.steps) * cfg.step_delay
-    assert est > 300, est   # runs for many minutes at a fixed, watchable pace
+    est = len(cfg.steps) * cfg.step_delay
+    for s in cfg.steps:
+        if s.action == "type_table":
+            for row in s.rows:
+                for v in row:
+                    est += cfg.cell_delay + (len(str(v)) * cfg.type_interval if v not in (None, "") else 0)
+    assert est > 300, est   # runs for many minutes at a fixed, watchable pace (title says ~15-25 min)
 
 
 def test_settings_reset_button_wipes_everything_with_confirmation(win, qapp, monkeypatch):
