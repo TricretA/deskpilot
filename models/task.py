@@ -310,6 +310,7 @@ class ScreenStep(BaseModel):
     rows: list[list[str | int | float | None]] = Field(default_factory=list)
     timeout: float = Field(15, ge=0.5, le=600)       # click_image: how long to wait for the picture
     confidence: float = Field(0.9, ge=0.1, le=1.0)
+    save_every: int = Field(0, ge=0, le=100000)      # type_table: press Ctrl+S after every N rows (0 = never)
 
     @model_validator(mode="after")
     def _check(self) -> "ScreenStep":
@@ -350,6 +351,10 @@ class ScreenConfig(BaseModel):
     move_duration: float = Field(0.7, ge=0, le=10)      # seconds the pointer takes to glide to a target
     type_interval: float = Field(0.08, ge=0, le=2)      # seconds between typed characters
     cell_delay: float = Field(0.35, ge=0, le=30)        # type_table: pause between cells
+    row_delay: float = Field(0.0, ge=0, le=60)          # type_table: extra pause after finishing each row
+    # 0 = every pause is exactly the value you set. Above 0, each typed character / cell / row pause varies by up
+    # to that fraction around your value (0.3 = +/-30%), because nobody types at a metronome. Cosmetic only.
+    type_variation: float = Field(0.0, ge=0, le=0.6)
 
     @field_validator("steps")
     @classmethod
@@ -385,7 +390,7 @@ class Task(BaseModel):
     type: TaskType
     config: dict = Field(default_factory=dict)
     enabled: bool = True
-    timeout_seconds: int = Field(300, ge=1, le=86400)
+    timeout_seconds: int = Field(300, ge=1, le=2_592_000)   # up to 30 days: huge on-screen builds run for many hours
     # Explicit user authorization for unattended destructive actions (moves, renames,
     # process termination, form submission). Without it, only confirmed manual runs may do them.
     authorized: bool = False

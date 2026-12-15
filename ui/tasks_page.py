@@ -46,7 +46,7 @@ class TaskDialog(QDialog):
         self.type = QComboBox()
         for k, v in TYPE_LABELS.items():
             self.type.addItem(v, k)
-        self.timeout = QSpinBox(); self.timeout.setRange(1, 86400); self.timeout.setSuffix(" s")
+        self.timeout = QSpinBox(); self.timeout.setRange(1, 2_592_000); self.timeout.setSuffix(" s")
         self.timeout.setValue(task.timeout_seconds if task else 300)
         self.enabled = QCheckBox("Enabled"); self.enabled.setChecked(task.enabled if task else True)
         self.auth = QCheckBox("Authorize scheduled (unattended) changes")

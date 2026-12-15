@@ -146,3 +146,76 @@ def test_invalid_steps_rejected(bad):
 def test_screen_tasks_count_as_needing_authorization():
     from app import security
     assert security.is_destructive(stask([{"action": "note", "text": "x"}]))
+
+
+# ---------------------------------------------------------------- pace variation, row delay, checkpoints
+def test_variation_zero_keeps_exact_pacing_and_whole_string_typing(fake, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(sa, "_sleep", lambda c, s: sleeps.append(s))
+    sa.run(stask([{"action": "type", "text": "hello"}], type_interval=0.1, step_delay=0.5), ctx())
+    assert fake.log == [("write", "hello", 0.1)] and sleeps == [0.5]
+
+
+def test_variation_types_one_character_at_a_time_with_uneven_but_bounded_pauses(fake, monkeypatch):
+    import random
+    sleeps = []
+    monkeypatch.setattr(sa, "_sleep", lambda c, s: sleeps.append(s))
+    monkeypatch.setattr(sa, "_rng", random.Random(7))
+    sa.run(stask([{"action": "type", "text": "abcdefghij"}], type_interval=0.2, step_delay=0,
+                 type_variation=0.3), ctx())
+    assert fake.log == [("write", ch, 0) for ch in "abcdefghij"]
+    gaps = sleeps[:10]
+    assert len(set(gaps)) > 1                                    # not a metronome
+    assert all(0.2 * 0.7 - 1e-9 <= g <= 0.2 * 1.3 + 1e-9 for g in gaps)       # never beyond +/-30%
+
+
+def test_variation_stays_cancellable_between_characters(fake):
+    c = ctx()
+    orig = fake.write
+    def write(t, i):
+        orig(t, i)
+        if len(fake.log) == 4:
+            c.cancel.set()
+    fake.write = write
+    with pytest.raises(Cancelled):
+        sa.run(stask([{"action": "type", "text": "abcdefghij"}], type_interval=0.01, type_variation=0.5), c)
+    assert len(fake.log) == 4
+
+
+def test_row_delay_applies_after_every_row(fake, monkeypatch):
+    sleeps = []
+    monkeypatch.setattr(sa, "_sleep", lambda c, s: sleeps.append(s))
+    sa.run(stask([{"action": "type_table", "rows": [["a"], ["b"], ["c"]]}], row_delay=2.5, step_delay=0), ctx())
+    assert sleeps.count(2.5) == 3
+
+
+def test_save_every_presses_ctrl_s_between_row_groups_but_not_after_the_last_row(fake, monkeypatch):
+    monkeypatch.setattr(sa, "_sleep", lambda c, s: None)
+    c = ctx()
+    sa.run(stask([{"action": "type_table", "rows": [[str(i), "x"] for i in range(5)], "save_every": 2}]), c)
+    saves = [i for i, e in enumerate(fake.log) if e == ("hotkey", ("ctrl", "s"))]
+    rows_before = [len([e for e in fake.log[:i] if e == ("press", "down", 1)]) for i in saves]
+    assert rows_before == [2, 4]                                  # after row 2 and row 4, not after the last (5)
+    assert "saved (Ctrl+S)" in c.output()
+
+
+def test_progress_is_logged_sparsely_for_huge_tables(fake, monkeypatch):
+    monkeypatch.setattr(sa, "_sleep", lambda c, s: None)
+    c = ctx()
+    sa.run(stask([{"action": "type_table", "rows": [["x"]] * 120}]), c)
+    lines = [l for l in c.output().splitlines() if l.strip().startswith("row ")]
+    assert [l.strip().split()[1] for l in lines] == ["50/120", "100/120", "120/120"]
+
+
+def test_long_runs_are_allowed_but_not_unbounded():
+    Task(name="long", type="process", config={}, timeout_seconds=30 * 86400)          # 30 days
+    with pytest.raises(Exception):
+        Task(name="long", type="process", config={}, timeout_seconds=31 * 86400)
+
+
+def test_new_timing_fields_have_safe_bounds():
+    for bad in ({"type_variation": 0.9}, {"type_variation": -0.1}, {"row_delay": -1}):
+        with pytest.raises(Exception):
+            stask([{"action": "note", "text": "x"}], **bad)
+    t = stask([{"action": "note", "text": "x"}])
+    assert t.typed_config().type_variation == 0 and t.typed_config().row_delay == 0       # old tasks unchanged

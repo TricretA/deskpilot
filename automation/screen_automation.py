@@ -2,13 +2,15 @@
 
 Every step is something YOU wrote, runs at a fixed, configurable pace (slow enough to watch) and is logged.
 The pointer travels a natural curved path (see screen_backend.bezier_path) instead of a straight line; the
-pace of each step and the typing speed are set by you, not randomized. It can be stopped at any moment:
+pace of each step and the typing speed are set by you. By default every pause is exactly the number you set;
+the optional 'pace variation' setting (off by default, capped at +/-60%) makes them a little uneven so a long
+build does not look like a metronome. It changes nothing but how the pauses look. It can be stopped at any moment:
 Cancel, Emergency stop, the tray icon's 'Stop screen automation', or by throwing the mouse into the top-left
-screen corner. It has no idle/keep-awake mode and no feature aimed at imitating a person for the benefit of
-monitoring software.
+screen corner. It has no idle/keep-awake mode and no feature aimed at defeating activity-monitoring software.
 """
 from __future__ import annotations
 
+import random
 import subprocess
 import time
 from pathlib import Path
@@ -18,6 +20,7 @@ from automation.excel_automation import read_csv
 from models.task import ScreenConfig, ScreenStep, Task
 
 _backend_factory = None   # tests replace this
+_rng = random.Random()    # tests replace this to make 'type_variation' deterministic
 
 
 def get_backend():
@@ -36,6 +39,30 @@ def _sleep(ctx: RunContext, seconds: float) -> None:
         if left <= 0:
             return
         time.sleep(min(0.1, left))
+
+
+def _vary(base: float, variation: float) -> float:
+    """base seconds, uneven by up to +/-variation (a fraction). variation 0 returns base unchanged."""
+    if variation <= 0 or base <= 0:
+        return base
+    return max(0.0, base * (1 + _rng.uniform(-variation, variation)))
+
+
+def _pause(ctx: RunContext, base: float, cfg: ScreenConfig) -> None:
+    if base > 0:
+        _sleep(ctx, _vary(base, cfg.type_variation))
+
+
+def _type(be, text: str, cfg: ScreenConfig, ctx: RunContext) -> None:
+    """Types text. With pace variation 0 the backend types it in one go at the fixed interval; otherwise one
+    character at a time, each followed by its own slightly different pause (and cancellable between characters)."""
+    if cfg.type_variation <= 0:
+        be.write(text, cfg.type_interval)
+        return
+    for ch in text:
+        ctx.check()
+        be.write(ch, 0)
+        _pause(ctx, cfg.type_interval, cfg)
 
 
 def _launch(step: ScreenStep, ctx: RunContext) -> None:
@@ -67,15 +94,24 @@ def _type_table(be, step: ScreenStep, cfg: ScreenConfig, ctx: RunContext) -> int
             ctx.check()
             text = "" if v is None else expand_vars(str(v))
             if text:
-                be.write(text, cfg.type_interval)
+                _type(be, text, cfg, ctx)
             cells += 1
             if c < n - 1:
                 be.press("tab", 1)
-            _sleep(ctx, cfg.cell_delay)
+            _pause(ctx, cfg.cell_delay, cfg)
         if n > 1:
             be.press("left", n - 1)
         be.press("down", 1)
-        ctx.say(f"  row {r + 1}/{len(rows)} typed")
+        _pause(ctx, cfg.row_delay, cfg)
+        done = r + 1
+        if step.save_every and done % step.save_every == 0 and done < len(rows):
+            # checkpoint: Ctrl+S in ready mode (the cursor has just moved, nothing is being edited) so hours of
+            # typing survive a crash or a power cut. It does not move the cursor.
+            be.hotkey(["ctrl", "s"])
+            _sleep(ctx, 3)
+            ctx.say(f"  row {done}/{len(rows)} typed - saved (Ctrl+S)")
+        elif done % 50 == 0 or done == len(rows):
+            ctx.say(f"  row {done}/{len(rows)} typed")
     return cells
 
 
@@ -124,7 +160,7 @@ def run(task: Task, ctx: RunContext) -> None:
                 ctx.say(f"{i}. clicked image at {pos}")
             elif a == "type":
                 text = expand_vars(s.text)
-                be.write(text, cfg.type_interval); ctx.say(f"{i}. typed {len(text)} character(s)")
+                _type(be, text, cfg, ctx); ctx.say(f"{i}. typed {len(text)} character(s)")
             elif a == "type_table":
                 ctx.say(f"{i}. typing table...")
                 n = _type_table(be, s, cfg, ctx); ctx.say(f"{i}. typed {n} cell(s)")
