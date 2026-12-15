@@ -7,7 +7,7 @@ no network traffic of its own.
 **On mouse/keyboard automation:** DeskPilot's screen-automation task type drives a real mouse and keyboard,
 because that is what operating a desktop application requires. The pointer follows a natural curved path (not a
 straight line) at a pace you set. What it deliberately does **not** do: an idle "stay active" mode, or anything
-aimed at activity-tracking or verification software. Every step is one you wrote, it is logged, and it can be
+aimed at defeating activity-tracking or verification software. Every step is one you wrote, it is logged, and it can be
 stopped instantly from the system tray or by moving the mouse to the top-left screen corner.
 
 ## What it can automate
@@ -28,7 +28,7 @@ stopped instantly from the system tray or by moving the mouse to the top-left sc
 
 Example "monthly report" job: Excel task = import `sales.csv` at A1 -> formula `=SUM(B2:B500)` -> format header bold -> export PDF,
 scheduled for the 1st of each month. All of this uses the applications' own APIs (COM, files, Playwright).
-**Screen automation guardrails.** It performs exactly the steps you wrote, at fixed, configurable pacing, and
+**Screen automation guardrails.** It performs exactly the steps you wrote, at configurable pacing (exact by default), and
 logs each one. While it runs, the tray icon changes and its menu gets a **Stop screen automation** entry (also
 a one-time tray notification at the start, naming the task); nothing is drawn over your other windows, so the
 screen stays clear. Emergency stop and Cancel also work, and slamming the mouse into the **top-left screen
@@ -44,12 +44,41 @@ control works at all) -> *Calculator demo* -> *Notepad letter demo* (~2 min) -> 
 analysis, a budget-vs-actual comparison, a 2027 forecast, a dashboard - typed on screen with real formulas,
 cell by cell, into whatever app owns `.xlsx` (GridCraft included). Every other task type still works fully by
 hand (Tasks > New task, no example needed); only the example *list* was trimmed, not the capability.
+**Financial Report 2026 PRO** (two entries: a *rehearsal* with 60 rows, and the full build with 1,200 rows).
+This is the big one: it types a 1,200-row transaction register and then about 2,000 formulas by keyboard -
+SUMIFS / COUNTIFS / AVERAGEIFS / MAXIFS / MINIFS, nested IF / IFS / LOOKUP grading, INDEX/MATCH, VLOOKUP / HLOOKUP,
+two-way lookups, OFFSET / INDIRECT / ADDRESS, SUMPRODUCT multi-condition filtering, DSUM / DCOUNT, top-N lists,
+descriptive statistics (VAR, STDEV, SKEW, KURT, PERCENTILE, QUARTILE, RANK, CONFIDENCE), CORREL / RSQ / SLOPE /
+FORECAST regression, T.TEST / F.TEST, a 2027 forecast with scenarios, NPV / IRR / PMT / IPMT / SLN / DDB, a
+dashboard and a self-checking integrity block. About 16,000 typed cells, 144,000 characters. Everything is one
+sheet in labelled blocks; navigation is only Ctrl+Home plus arrow keys. Ctrl+S is pressed every 100 register rows
+and after each block, so a crash costs minutes, not hours.
+* **How long it takes is your setting, not a fixed number.** At the example's everyday typing pace (0.18 s per
+  character, 0.8 s per cell, 1.2 s per row) it runs about **12-13 hours**. Open the task and change *Delay between
+  typed characters*, *Delay between table cells* and *Extra pause after each table row*: roughly 0.3 / 1.5 / 2 is
+  21 h, 0.5 / 2.5 / 3 is 34 h, 0.8 / 3 / 4 is 48 h. The *Timeout* field allows up to 30 days.
+* **Pace variation** (0 - 0.6, example uses 0.35 / 0.25) makes each keystroke and pause a little different, like a
+  person typing. It is cosmetic and bounded; set it to 0 for exact, identical pauses.
+* **Rehearse first.** Run the 60-row rehearsal (about 80 minutes) before committing hours: it types the same
+  blocks and formulas and confirms your spreadsheet app handles Tab / arrow navigation and Ctrl+S the way the
+  full run assumes. If a "keep this format?" box appears on Ctrl+S in your app, turn the app's prompt off first -
+  while a dialog is open the keystrokes go to the dialog, not the sheet.
+* **What is not in it, on purpose:** Power Query, VBA and macro solvers cannot be typed into a cell, so they are
+  not here. The right-hand band uses Microsoft 365-only functions (LET, LAMBDA, REDUCE / SCAN / MAP, XLOOKUP,
+  XMATCH, FILTER, UNIQUE, SORT); in an app without them those few cells show `#NAME?` and nothing else is
+  affected. They sit alone so a missing function cannot break the report.
+* **Verified how:** every formula is recalculated by a real LibreOffice in the test suite (all evaluate except
+  the 365-only band) and the totals are compared with independently computed ones; the workbook's own 10 integrity
+  checks must read ALL OK. What has *not* been verified here is GridCraft itself, which is why the rehearsal exists.
+* **A run cannot be resumed from the middle**: if you stop it, start it again (it opens a fresh blank workbook)
+  or finish by hand from the last saved copy in DeskPilot's `examples` folder.
 Scripts: see [docs/SCRIPTS.md](docs/SCRIPTS.md) for how to get an AI to write a compatible one.
 **Try the scheduler:** Scheduler > select a task > *Test: run in 1 minute*.
 
 **Finding coordinates:** Tasks > *Mouse position...* shows live pointer x,y (same coordinate space the automation uses).
 For buttons whose position changes, save a small PNG of the button and use the `click_image` step.
 Screen steps: `launch, wait, focus_window, move, click, double_click, right_click, click_image, type, type_table, press, hotkey, scroll, screenshot, note`.
+Timing fields (all editable in the task form): *Pause after each step*, *Mouse glide time*, *Delay between typed characters*, *Delay between table cells*, *Extra pause after each table row*, *Pace variation*. A `type_table` step can also set `save_every` (press Ctrl+S every N rows).
 Typing supports plain keyboard characters (ASCII).
 
 **`type_table` and cell navigation:** moving to the next row never relies on a bare Enter returning the
@@ -72,7 +101,7 @@ Optional browser tasks: `pip install -r requirements-browser.txt && playwright i
 
 ```bash
 pip install -r requirements-dev.txt
-python -m pytest -q -rs         # ~150 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
+python -m pytest -q -rs         # ~180 tests: core, Excel, real Chromium, GUI + tray (offscreen Qt)
 xvfb-run -a python tools/screen_e2e.py        # (Linux) REAL mouse+keyboard test in a real window; Windows: drop xvfb-run
 xvfb-run -a python tools/spreadsheet_e2e.py   # REAL test of the type_table cell navigation against a grid widget
 python main.py --self-test      # end-to-end check of the app/exe; prints PASS/FAIL per subsystem

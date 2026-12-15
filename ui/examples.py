@@ -229,6 +229,62 @@ def financial_report_2026_steps(open_path: str) -> list[dict]:
     return steps
 
 
+PRO_NAME = "Financial Report 2026 PRO"
+PRO_QUICK_NAME = "Financial Report 2026 PRO (rehearsal)"
+PRO_QUICK_ROWS = 60
+
+
+def financial_report_pro_files(rows: int = 1200) -> tuple[Path, Path]:
+    """A FRESH blank workbook (so a re-run never starts on top of the previous result) and the register CSV
+    that the PRO example types. Returns (workbook, csv). The app saves the finished workbook back over the
+    blank one with Ctrl+S, so the result lives at the returned workbook path."""
+    from ui import financial_report_pro as pro
+    import openpyxl
+    quick = rows != 1200
+    d = _ex_dir()
+    xlsx = d / f"{PRO_QUICK_NAME if quick else PRO_NAME}.xlsx"
+    csvp = d / ("financial_report_pro_quick_register.csv" if quick else "financial_report_pro_register.csv")
+    openpyxl.Workbook().save(xlsx)
+    pro.write_register_csv(csvp, rows)
+    return xlsx, csvp
+
+
+def financial_report_pro_example(rows: int = 1200) -> dict:
+    """The PRO on-screen example: pacing, steps and an honest time estimate computed from them."""
+    from ui import financial_report_pro as pro
+    quick = rows != 1200
+    d = _ex_dir()
+    xlsx = d / f"{PRO_QUICK_NAME if quick else PRO_NAME}.xlsx"
+    csvp = d / ("financial_report_pro_quick_register.csv" if quick else "financial_report_pro_register.csv")
+    if quick:      # a rehearsal, so brisker; the full run below uses an everyday typing pace
+        cfg = {"countdown_seconds": 10, "step_delay": 0.5, "move_duration": 0.8, "type_interval": 0.05,
+               "cell_delay": 0.2, "row_delay": 0.2, "type_variation": 0.25}
+    else:
+        cfg = {"countdown_seconds": 10, "step_delay": 1.0, "move_duration": 1.0, "type_interval": 0.18,
+               "cell_delay": 0.8, "row_delay": 1.2, "type_variation": 0.35}
+    shot = str(Path.home() / "Documents" / "DeskPilot Screenshots" / "financial_report_pro_{date}.png")
+    steps = pro.build_steps(str(xlsx), str(csvp), rows, shot_path=shot, save_every=100 if not quick else 20)
+    est = pro.estimate_seconds(steps, cfg, rows)
+    how = pro.format_duration(est)
+    if quick:
+        title = f"[On screen] LIVE: Financial Report 2026 PRO - rehearsal ({rows} rows, {how})"
+        desc = (f"A rehearsal of the PRO build: the same {len(pro.build_blocks(rows).blocks)} blocks and advanced "
+                f"formulas, but only {rows} register rows, so you can confirm your spreadsheet app handles it "
+                f"(typing, Tab/arrow navigation, Ctrl+S) before committing hours to the full run. Estimated {how}.")
+        name = PRO_QUICK_NAME
+    else:
+        title = f"[On screen] LIVE: Financial Report 2026 PRO - 1,200 rows + advanced formulas ({how})"
+        desc = (f"The big one: types a 1,200-row transaction register, then SUMIFS/COUNTIFS/AVERAGEIFS/MAXIFS, "
+                f"INDEX/MATCH, VLOOKUP/HLOOKUP, OFFSET/INDIRECT, SUMPRODUCT, statistics (VAR, STDEV, CORREL, "
+                f"PERCENTILE, RANK, CONFIDENCE), regression, a 2027 forecast, NPV/IRR/PMT and a dashboard, by "
+                f"keyboard into your spreadsheet app. Estimated {how} at the pacing below; raise the typing and "
+                f"cell delays to stretch it. Saves with Ctrl+S as it goes.")
+        name = PRO_NAME
+    return dict(title=title, name=name, description=desc, config={**cfg, "steps": steps},
+                ensure="financial_report_pro_quick" if quick else "financial_report_pro",
+                timeout=min(2_592_000, int(est * 1.5) + 3600))
+
+
 def ensure_files(kind: str) -> None:
     if kind == "scripts":
         create_sample_scripts()
@@ -236,6 +292,10 @@ def ensure_files(kind: str) -> None:
         live_sheet_files()
     elif kind == "financial_report":
         financial_report_blank()
+    elif kind == "financial_report_pro":
+        financial_report_pro_files(1200)
+    elif kind == "financial_report_pro_quick":
+        financial_report_pro_files(PRO_QUICK_ROWS)
 
 
 def _ex_dir() -> Path:
@@ -308,6 +368,8 @@ def build_examples() -> dict[str, list[dict]]:
               {"countdown_seconds": 5, "step_delay": 0.6, "type_interval": 0.05, "cell_delay": 0.25,
                "move_duration": 1.0, "steps": financial_report_2026_steps(str(_ex_dir() / "financial_report_blank.xlsx"))},
               ensure="financial_report", timeout=3600),
+            financial_report_pro_example(PRO_QUICK_ROWS),
+            financial_report_pro_example(1200),
         ],
         "browser": [],
         "process": [],

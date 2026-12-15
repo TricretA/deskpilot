@@ -74,6 +74,7 @@ class FakeBeToReal:
 
     def write(self, t, i): self._be.write(t, i)
     def press(self, k, n): self._be.press(k, n)
+    def hotkey(self, keys): self._be.hotkey(keys)
 
 
 err = []
@@ -86,6 +87,22 @@ def work():
         err.append(repr(e))
 
 
+# second pass, straight after the first (cursor is at A4): uneven per-character typing, a row pause and a
+# Ctrl+S checkpoint mid-table must not disturb the cell positions either
+step2 = ScreenStep(action="type_table", rows=[["p1", "q1"], ["p2", "q2"], ["p3", "q3"]], save_every=2)
+cfg2 = ScreenConfig(steps=[step2], countdown_seconds=0, step_delay=0, cell_delay=0.05, type_interval=0.02,
+                    row_delay=0.05, type_variation=0.4)
+
+
+def work():  # noqa: F811
+    try:
+        be = FakeBeToReal()
+        _type_table(be, step, cfg, ctx)
+        _type_table(be, step2, cfg2, ctx)
+    except Exception as e:  # noqa: BLE001
+        err.append(repr(e))
+
+
 t = threading.Thread(target=work)
 t.start()
 while t.is_alive():
@@ -94,7 +111,8 @@ for _ in range(20):
     app.processEvents(); time.sleep(0.02)
 
 expected = {(0, 0): "a1", (0, 1): "b1", (0, 2): "c1", (1, 0): "a2", (1, 1): "b2", (1, 2): "c2",
-           (2, 0): "a3", (2, 1): "b3"}
+           (2, 0): "a3", (2, 1): "b3",
+           (3, 0): "p1", (3, 1): "q1", (4, 0): "p2", (4, 1): "q2", (5, 0): "p3", (5, 1): "q3"}
 got = {}
 for r in range(ROWS):
     for c in range(COLS):

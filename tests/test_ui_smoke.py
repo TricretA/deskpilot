@@ -212,7 +212,7 @@ def test_example_library_is_short_and_mostly_on_screen(win, qapp):
         for e in lst:
             Task(name=e["name"], type=ttype, config=e["config"])        # must validate as written
             n += 1
-    assert 5 <= n <= 7
+    assert 5 <= n <= 9
     on_screen = sum(1 for e in all_ex["screen"] if e["title"].startswith("[On screen]"))
     background = sum(len(lst) for t, lst in all_ex.items() if t != "screen")
     assert on_screen >= background          # on-screen examples dominate the list
@@ -328,3 +328,25 @@ def test_settings_reset_button_wipes_everything_with_confirmation(win, qapp, mon
     assert win.core.tasks.list() == []
     assert win.core.settings.get().theme == "dark"
     pump(qapp, lambda: tp.table.rowCount() == 0)
+
+
+def test_pro_example_loads_into_the_editor_with_editable_timings(win, qapp, tmp_path, monkeypatch):
+    """Picking the PRO example fills the form, creates its fresh files, and every pacing value stays editable
+    (the user asked to tune typing / cell / row timing when editing the task)."""
+    monkeypatch.setenv("DESKPILOT_HOME", str(tmp_path))
+    d = TaskDialog(win)
+    idx = next(i for i in range(d.example.count()) if "PRO - 1,200 rows" in d.example.itemText(i))
+    d.example.setCurrentIndex(idx)
+    vals = d.form.values()
+    assert vals["type_interval"] == 0.18 and vals["cell_delay"] == 0.8 and vals["row_delay"] == 1.2
+    assert vals["type_variation"] == 0.35 and len(vals["steps"]) > 300
+    assert d.timeout.value() > 6 * 3600
+    from ui import examples
+    assert (examples._ex_dir() / "Financial Report 2026 PRO.xlsx").exists()
+    # change the pacing in the form and save: the saved task carries the new numbers
+    d.form.widgets["type_interval"].setValue(0.5)
+    d.form.widgets["row_delay"].setValue(3.0)
+    d.form.widgets["type_variation"].setValue(0.1)
+    d._save()
+    cfg = d.result_task.typed_config()
+    assert (cfg.type_interval, cfg.row_delay, cfg.type_variation) == (0.5, 3.0, 0.1)
